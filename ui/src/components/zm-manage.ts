@@ -1,7 +1,6 @@
 import { LitElement, html, svg, css, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
-import { api } from '../service/api.js';
 import { byKind } from '../service/drivers.js';
 import { ZendureBle } from '../service/ble.js';
 import { t } from '../service/i18n.js';
@@ -39,8 +38,7 @@ export class ZmManage extends LitElement {
   @state() private _sel: string | null = null;  // the entry being edited (a device by its key or, just added, by its subentry)
   @state() private _tile: any = null;  // the tile being added
   @state() private _right = false;  // the phone shows the right side
-  @state() private _name = '';  // the name of a new consumer or solar group, or the new name of the picked device
-  @state() private _nameErr: string | null = null;
+  @state() private _name = '';  // the name of a new consumer or solar group
   @state() private _pair: string | null = null;  // the BLE name being paired
   @state() private _narrow = NARROW.matches;
   private _onNarrow = () => { this._narrow = NARROW.matches; };
@@ -75,11 +73,6 @@ export class ZmManage extends LitElement {
       .type .ic img { width: 28px; height: 28px; object-fit: contain; }
       .pills { display: flex; gap: 8px; flex-wrap: wrap; }
       .pill { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; background: var(--zm-card); border: 1px solid var(--zm-ctl-border); color: #13967d; font-family: var(--zm-font-body); font-size: var(--zm-fs-m); font-weight: 800; text-decoration: none; cursor: pointer; }
-      .fld { display: flex; flex-direction: column; gap: 4px; font-family: var(--zm-font-body); font-size: var(--zm-fs-s); font-weight: 700; color: var(--zm-text-faint); }
-      .erow { display: flex; gap: 8px; }
-      .erow input { flex: 1 1 auto; background: var(--zm-card-2); color: var(--zm-text); border: 1px solid var(--zm-border); border-radius: 8px; font-family: var(--zm-font-body); font-weight: 600; font-size: var(--zm-fs-m); padding: 7px 10px; }
-      .save { border: none; border-radius: 999px; background: var(--zm-primary); color: #fff; padding: 6px 14px; font-family: var(--zm-font-body); font-weight: 800; cursor: pointer; }
-      .err { font-family: var(--zm-font-body); font-size: var(--zm-fs-s); color: #e8645a; }
     `,
   ];
 
@@ -94,8 +87,7 @@ export class ZmManage extends LitElement {
     this.tab = tab;
     this._sel = sel;
     this._tile = tile;
-    this._nameErr = null;
-    this._name = sel && tab === 'device' ? this.config?.[sel]?.name ?? '' : '';
+    this._name = '';
     this._right = !!(sel || tile);
   }
 
@@ -111,17 +103,6 @@ export class ZmManage extends LitElement {
 
   private _label(tile: any): string {
     return tile.group === 'device' ? tile.label : t(`ui.consumer_type.${tile.id}`, tile.id);
-  }
-
-  private async _saveName(key: string) {
-    this._nameErr = null;
-    try {
-      const res = await api.saveSchema('edit', key, { name: this._name });
-      if (res.ok) this.dispatchEvent(new CustomEvent('zm-saved', { bubbles: true, composed: true }));
-      else this._nameErr = (res.errors ?? [t('ui.common.unknown_error', 'onbekende fout')]).join('; ');
-    } catch (e: any) {
-      this._nameErr = e?.message ?? String(e);
-    }
   }
 
   // the HA device page of the entity, opened inside HA's own router
@@ -162,7 +143,6 @@ export class ZmManage extends LitElement {
         ${ha ? html`<a class="pill" href=${`/config/devices/device/${ha}`} @click=${this._go}>Home Assistant</a>` : nothing}
         ${dev?.ble_name !== undefined && ZendureBle.available() ? html`<button class="pill" @click=${() => (this._pair = dev.ble_name ?? '')}>${t('ui.devices.ble_pair', 'BLE koppelen')}</button>` : nothing}
       </div>
-      ${dev ? html`<label class="fld">${t('ui.devices.name', 'Naam')}<div class="erow"><input .value=${this._name} @input=${(e: Event) => (this._name = (e.target as HTMLInputElement).value)} @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && this._saveName(key)} /><button class="save" @click=${() => this._saveName(key)}>${t('ui.common.save', 'Opslaan')}</button></div>${this._nameErr ? html`<span class="err">${this._nameErr}</span>` : nothing}</label>` : nothing}
       <zm-group .entry=${entry} .fields=${this.schema?.[entry] ?? []} .config=${this.config} .hass=${this.hass} heading=${name} iconKey=${dev ? 'device' : cfg?.kind ?? 'forecast'}
         collection=${dev ? '' : 'subentries'} subentry=${kind === 'consumer' ? '' : sub} ?singleColumn=${!dev} autoEdit></zm-group>`;
   }

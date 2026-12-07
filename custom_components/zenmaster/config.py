@@ -43,7 +43,7 @@ def read_field(obj: Any, field: ConfigField, value: Any) -> Any:
 
 
 # what every fleet device shows: its identity, and its battery; a brand puts its own fields around them
-IDENTITY = [ConfigField("device_id", {"text": {}}, cast=str, is_key=True, readonly=True), ConfigField("name", {"text": {}}, cast=str, readonly=True), ConfigField("model", {"text": {}}, cast=str, readonly=True)]
+IDENTITY = [ConfigField("device_id", {"text": {}}, cast=str, is_key=True, readonly=True), ConfigField("name", {"text": {}}, cast=str), ConfigField("model", {"text": {}}, cast=str, readonly=True)]
 FLEET = [ConfigField("kwh", {"number": {"step": 0.1, "unit_of_measurement": "kWh"}}, cast=float, readonly=True), *(ConfigField(k, {"entity": {}}, readonly=True) for k in ("soc", "soc_min", "soc_max", "home_input", "home_output", "home_input_aggr", "home_output_aggr", "rte", "power_phase"))]
 
 
@@ -114,6 +114,9 @@ class Config:
         if isinstance(obj, DistributionDevice):
             config[name]["state"] = int(obj.state)  # the UI dims what is offline or not heard yet; not a field, so a save never writes it back
         config[name]["subentry_id"] = getattr(obj, "subentry_id", None)  # a device is edited and removed through its subentry
+        # a device shows the name it was given: its subentry title, which a rename changes; the stable name stays behind the ids
+        if config[name]["subentry_id"]:
+            config[name]["name"] = obj.title
 
     def serialize(self, obj: Any, name: str | None = None, payload: dict | None = None) -> None:
         fields = fields_of(obj)

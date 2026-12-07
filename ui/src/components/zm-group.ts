@@ -107,7 +107,9 @@ export class ZmGroup extends LitElement {
       // a collection item is an HA subentry addressed by its id; a singleton goes through the settings save
       let res: SaveResult = { ok: true };
       for (const [entry, patch] of Object.entries(patches)) {
-        if (res.ok) res = this.collection ? await api.updateSubentry(entry === this.entry && this.subentry ? this.subentry : entry, patch) : await api.saveSchema('edit', entry, patch);
+        // a device's name is its subentry title, saved like a consumer's; its other fields go through the settings save
+        if (res.ok && !this.collection && this.subentry && entry === this.entry && 'name' in patch) { res = await api.updateSubentry(this.subentry, { name: patch.name }); delete patch.name; }
+        if (res.ok && Object.keys(patch).length) res = this.collection ? await api.updateSubentry(entry === this.entry && this.subentry ? this.subentry : entry, patch) : await api.saveSchema('edit', entry, patch);
       }
       this._result = res;
       if (res.ok) { this._editing = false; this.dispatchEvent(new CustomEvent('zm-saved', { bubbles: true, composed: true })); }
@@ -321,6 +323,8 @@ export class ZmGroup extends LitElement {
     this._loadPickers();
     if (this.autoEdit) this._startEdit();
   }
+  // another entry in the same card: its own values, not those of the one before
+  protected willUpdate(ch: Map<string, unknown>) { if (this.hasUpdated && this.autoEdit && ch.has('entry')) this._startEdit(); }
   protected updated(ch: Map<string, unknown>) { if (ch.has('hass')) this._loadPickers(); }
   private _loadPickers() { if (this.hass && !haPickersReady()) ensureHaPickers().then(() => this.requestUpdate()); }
 
