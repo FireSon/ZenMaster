@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime
 from typing import Any
 
@@ -76,7 +77,8 @@ class BatteryUnit:
         self.charge.upper[h - 1] = self.discharge.upper[h - 1] = self.dc_in.upper[h - 1] = self.probe.upper[h - 1] = 0.0
 
         # SoC slot 0 = its live level; a pack above its window only has to stop charging, it need not dump the excess
-        start = max(0.0, x.kwh * (x.soc - x.soc_min) / 100 / self.cap)  # a reading under soc_min never forces a charge
+        # batteries which are not calibrated for a longer time have no accurate SoC, so underestimate this value (0.2% per day) 
+        start = max(0.0, x.kwh * (x.soc * (1 - int((time.time() - x.full_at) / 86400) * 0.002) - x.soc_min) / 100 / self.cap)  # a reading under soc_min never forces a charge
         self.soc.lower[0] = self.soc.upper[0] = start
         self.soc.upper[1:h] = max(1.0, start)
         # realizable terminal value = sell price (prevents buy-to-hoard); due for a calibration, a kWh still in the pack at the end is worth a discount more, one that is discharged again earns none
