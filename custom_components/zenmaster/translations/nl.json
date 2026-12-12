@@ -1021,6 +1021,14 @@
       "mqtt_log": {
         "name": "MQTT-log",
         "description": "Schrijft elk ruw MQTT-bericht, met geheimen gemaskeerd, naar zenmaster_mqtt.jsonl in de configmap van Home Assistant (20 MB per bestand, 3 oude bestanden bewaard)"
+      },
+      "diagnostics": {
+        "name": "Diagnose",
+        "description": "Toont het tabblad Diagnose in het paneel, met de logregels van ZenMaster."
+      },
+      "log_level": {
+        "name": "Logniveau",
+        "description": "Wat ZenMaster logt. Default laat het aan Home Assistant (waarschuwingen en fouten); info en debug loggen meer, ook naar het logbestand van Home Assistant."
       }
     },
     "section": {
@@ -1308,6 +1316,9 @@
           "label": "Settings",
           "subtitle": "Systeem, prijs, forecast en fleet configureren.",
           "title": "Instellingen"
+        },
+        "diagnostics": {
+          "label": "Diagnose"
         }
       },
       "trend": {
@@ -1423,6 +1434,29 @@
         "title": "Waarom dit plan",
         "why_charge": "stroom {price}, met verlies {bound} ≤ {value} waarde in de accu",
         "why_discharge": "stroom {price} − slijtage = {bound} ≥ {value} waarde in de accu"
+      },
+      "log": {
+        "seg_writes": "Schrijfacties",
+        "seg_check": "Plan",
+        "check": "Plan tegenover werkelijkheid",
+        "check_hint": "verwacht om middernacht / gemeten (verschil)",
+        "check_none": "Nog geen dag met een plan van middernacht.",
+        "day": "Dag",
+        "load": "Verbruik",
+        "solar": "Zon",
+        "import": "Afname",
+        "export": "Teruglevering",
+        "cost": "Kosten",
+        "writes": "Schrijfacties, laatste 24 uur",
+        "device": "Apparaat",
+        "rejected": "Afgewezen",
+        "failed": "Mislukt",
+        "error": "Laatste fout",
+        "no_devices": "Geen apparaten.",
+        "events": "Gebeurtenissen",
+        "lines": "Log",
+        "copy": "Kopiëren",
+        "empty": "Nog geen regels."
       }
     }
   }

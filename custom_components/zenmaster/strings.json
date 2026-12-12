@@ -793,6 +793,14 @@
       "derate_entity": {
         "name": "Curtailment",
         "description": "Number or switch that holds the inverter back when the plan leaves solar unused, such as at a negative buy price; empty means it cannot curtail."
+      },
+      "diagnostics": {
+        "name": "Diagnostics",
+        "description": "Shows the Diagnostics tab in the panel, with the log lines of ZenMaster."
+      },
+      "log_level": {
+        "name": "Log level",
+        "description": "What ZenMaster logs. Default leaves it to Home Assistant (warnings and errors); info and debug log more, also to the Home Assistant log file."
       }
     },
     "section": {}

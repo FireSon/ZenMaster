@@ -6,12 +6,14 @@ import pytest
 
 import custom_components.zenmaster as integration
 from custom_components.zenmaster import async_setup_entry
+from custom_components.zenmaster.log import LogBuffer
 
 
 def module_with(calls: list, fail: bool) -> SimpleNamespace:
     class Coordinator:
         def __init__(self, hass, entry) -> None:
             self.drivers = {k: SimpleNamespace(unload=lambda k=k: self.driver_unload(k)) for k in ("zendure", "victron")}
+            self.log = LogBuffer()  # the coordinator's log buffer, taken off the logger again when the setup fails
 
         async def async_setup(self) -> None:
             calls.append("setup")

@@ -11,6 +11,7 @@ import numpy as np
 from ..const import DistributionMode
 from ..device import DeviceState, DistributionDevice
 from ..distribution import WEAR_BIAS, Distribution
+from ..log import EVENT
 from ..sensor import HaSensor
 from ..switch import HaSwitch
 from .costlog import CostLog
@@ -276,7 +277,8 @@ class DistributionEntry(SolverEntry):
 
     def _apply_plan_mode(self) -> None:
         # plan OFF only sets the mode: the P1 tick holds every battery at 0 W while optimize is on
-        self.distribution.entities["mode"].update_value(self._plan_direction())
+        if self.distribution.entities["mode"].update_value(mode := self._plan_direction()):
+            EVENT.info("Mode set by the solver: %s", mode.name)
 
     def _rank(self, lp: LpSolver, flow) -> dict[DistributionDevice, tuple[int, float]]:
         # planned now first, the largest first; then planned later, the earliest start first; a battery without a plan in this direction is left out
@@ -389,6 +391,11 @@ class DistributionEntry(SolverEntry):
                 stock, basis, saving = self._walk(stock, basis, charge, discharge, min(charge, gb[i] * 0.25), min(discharge, gs[i] * 0.25), buy[i], sell[i])
                 expected += saving
                 cost += (gb[i] * buy[i] - gs[i] * sell[i]) * 0.25
+            # the run at midnight covers the whole day: its totals are the plan this day is held against later
+            if left == 96 and lp.horizon >= 96:
+                kwh = lambda data: float(np.sum(data[12:108])) * 0.25
+                plan = {"solar": kwh(lp.solar.data), "import": kwh(gb), "export": kwh(gs), "cost": cost}
+                self.costlog.plan(str(now.date()), plan | {"load": plan["solar"] + plan["import"] + kwh(bd) - plan["export"] - kwh(bc)})
         d.entity_update("savings_today", self.savings - self.savings_midnight + expected)
         d.entity_update("cost_expected", self.costlog.days.get(str(now.date()) if now else "", {}).get("cost", 0.0) + cost)
 

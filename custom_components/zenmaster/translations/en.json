@@ -1021,6 +1021,14 @@
       "mqtt_log": {
         "name": "MQTT log",
         "description": "Writes every raw MQTT message, secrets masked, to zenmaster_mqtt.jsonl in the Home Assistant config folder (20 MB per file, 3 old files kept)"
+      },
+      "diagnostics": {
+        "name": "Diagnostics",
+        "description": "Shows the Diagnostics tab in the panel, with the log lines of ZenMaster."
+      },
+      "log_level": {
+        "name": "Log level",
+        "description": "What ZenMaster logs. Default leaves it to Home Assistant (warnings and errors); info and debug log more, also to the Home Assistant log file."
       }
     },
     "section": {
@@ -1308,6 +1316,9 @@
           "label": "Settings",
           "subtitle": "Configure system, price, forecast and fleet.",
           "title": "Settings"
+        },
+        "diagnostics": {
+          "label": "Diagnostics"
         }
       },
       "trend": {
@@ -1423,6 +1434,29 @@
         "title": "Why this plan",
         "why_charge": "power {price}, after loss {bound} ≤ {value} value in the battery",
         "why_discharge": "power {price} − wear = {bound} ≥ {value} value in the battery"
+      },
+      "log": {
+        "seg_writes": "Writes",
+        "seg_check": "Plan",
+        "check": "Plan against reality",
+        "check_hint": "expected at midnight / measured (difference)",
+        "check_none": "No day with a plan from midnight yet.",
+        "day": "Day",
+        "load": "House use",
+        "solar": "Solar",
+        "import": "Import",
+        "export": "Export",
+        "cost": "Cost",
+        "writes": "Writes, last 24 hours",
+        "device": "Device",
+        "rejected": "Rejected",
+        "failed": "Failed",
+        "error": "Last error",
+        "no_devices": "No devices.",
+        "events": "Events",
+        "lines": "Log",
+        "copy": "Copy",
+        "empty": "No lines yet."
       }
     }
   }

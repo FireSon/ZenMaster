@@ -1021,6 +1021,14 @@
       "mqtt_log": {
         "name": "Dziennik MQTT",
         "description": "Zapisuje każdą surową wiadomość MQTT, z zamaskowanymi sekretami, do zenmaster_mqtt.jsonl w folderze konfiguracji Home Assistant (20 MB na plik, zachowywane 3 stare pliki)"
+      },
+      "diagnostics": {
+        "name": "Diagnostyka",
+        "description": "Pokazuje kartę Diagnostyka w panelu, z wierszami dziennika ZenMaster."
+      },
+      "log_level": {
+        "name": "Poziom logowania",
+        "description": "Co ZenMaster zapisuje w dzienniku. Default zostawia to Home Assistant (ostrzeżenia i błędy); info i debug zapisują więcej, także do pliku dziennika Home Assistant."
       }
     },
     "section": {
@@ -1308,6 +1316,9 @@
           "label": "Ustawienia",
           "subtitle": "Konfiguracja systemu, ceny, prognozy i floty.",
           "title": "Ustawienia"
+        },
+        "diagnostics": {
+          "label": "Diagnostyka"
         }
       },
       "trend": {
@@ -1348,6 +1359,29 @@
         "unknown_product": "Nieznany model",
         "cannot_connect": "Brak odpowiedzi pod tym adresem",
         "invalid_auth": "Nieprawidłowa nazwa użytkownika lub hasło"
+      },
+      "log": {
+        "seg_writes": "Zapisy",
+        "seg_check": "Plan",
+        "check": "Plan a rzeczywistość",
+        "check_hint": "oczekiwane o północy / zmierzone (różnica)",
+        "check_none": "Brak dnia z planem z północy.",
+        "day": "Dzień",
+        "load": "Zużycie",
+        "solar": "Słońce",
+        "import": "Pobór",
+        "export": "Oddawanie",
+        "cost": "Koszt",
+        "writes": "Zapisy, ostatnie 24 godziny",
+        "device": "Urządzenie",
+        "rejected": "Odrzucone",
+        "failed": "Nieudane",
+        "error": "Ostatni błąd",
+        "no_devices": "Brak urządzeń.",
+        "events": "Zdarzenia",
+        "lines": "Dziennik",
+        "copy": "Kopiuj",
+        "empty": "Brak wierszy."
       }
     }
   }

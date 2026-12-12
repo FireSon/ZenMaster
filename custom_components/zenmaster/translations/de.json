@@ -1021,6 +1021,14 @@
       "mqtt_log": {
         "name": "MQTT-Protokoll",
         "description": "Schreibt jede rohe MQTT-Nachricht, Geheimnisse maskiert, in zenmaster_mqtt.jsonl im Konfigurationsordner von Home Assistant (20 MB pro Datei, 3 alte Dateien bleiben)"
+      },
+      "diagnostics": {
+        "name": "Diagnose",
+        "description": "Zeigt den Tab Diagnose im Panel, mit den Logzeilen von ZenMaster."
+      },
+      "log_level": {
+        "name": "Loglevel",
+        "description": "Was ZenMaster protokolliert. Default überlässt es Home Assistant (Warnungen und Fehler); info und debug protokollieren mehr, auch in die Logdatei von Home Assistant."
       }
     },
     "section": {
@@ -1308,6 +1316,9 @@
           "label": "Einstellungen",
           "subtitle": "System, Preis, Prognose und Flotte konfigurieren.",
           "title": "Einstellungen"
+        },
+        "diagnostics": {
+          "label": "Diagnose"
         }
       },
       "trend": {
@@ -1348,6 +1359,29 @@
         "unknown_product": "Unbekanntes Modell",
         "cannot_connect": "Keine Antwort unter dieser Adresse",
         "invalid_auth": "Benutzername oder Passwort falsch"
+      },
+      "log": {
+        "seg_writes": "Schreibvorgänge",
+        "seg_check": "Plan",
+        "check": "Plan gegenüber Wirklichkeit",
+        "check_hint": "um Mitternacht erwartet / gemessen (Differenz)",
+        "check_none": "Noch kein Tag mit einem Plan von Mitternacht.",
+        "day": "Tag",
+        "load": "Verbrauch",
+        "solar": "Solar",
+        "import": "Bezug",
+        "export": "Einspeisung",
+        "cost": "Kosten",
+        "writes": "Schreibvorgänge, letzte 24 Stunden",
+        "device": "Gerät",
+        "rejected": "Abgelehnt",
+        "failed": "Fehlgeschlagen",
+        "error": "Letzter Fehler",
+        "no_devices": "Keine Geräte.",
+        "events": "Ereignisse",
+        "lines": "Log",
+        "copy": "Kopieren",
+        "empty": "Noch keine Zeilen."
       }
     }
   }
