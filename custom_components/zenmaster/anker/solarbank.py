@@ -24,7 +24,6 @@ _LOGGER = logging.getLogger(__name__)
 
 PORT = 502
 SLOW_EVERY = 15  # temperature, capacity, limits and operating mode once per this many polls
-MIN_W = 100  # 1 to 99 W is refused by the device (anker-charging#103): such a request becomes 0
 PWR_MAX = 3500  # W both ways until the device reports its own limits (10036/10038); Omnibattery's envelope for the family
 
 # holding registers: the operating mode and the setpoint, which lives in RAM and may be written as often as needed (anker-charging#91),
@@ -83,11 +82,6 @@ class AnkerSolarbank(PolledDevice):
     # the hand back in close() matters more here than anywhere: the Solarbank keeps running its last setpoint without a timeout (anker-charging#150)
     async def disconnect(self) -> None:
         self.client.close()
-
-    def clamp(self, watts: int) -> int:
-        # within the base limits, and 1 to 99 W becomes 0: the device refuses those (anker-charging#103)
-        watts = super().clamp(watts)
-        return 0 if abs(watts) < MIN_W else watts
 
     def entity_create(self) -> None:
         HaSensor(self, "soc", uom="%", device_class="battery", state_class="measurement")

@@ -153,7 +153,7 @@ def test_power_takes_third_party_control_and_writes_the_signed_setpoint(monkeypa
         assert await wait_for(lambda: d.state == DeviceState.CONFIRM)
         assert fake.writes == [(MODE, THIRD_PARTY), (SETPOINT, encode(800, "int32"))]
 
-        # a charge goes negative and is capped by the limit; under 100 W becomes 0
+        # a charge goes negative and is capped by the limit; under 100 W goes as it is
         fake.writes.clear()
         d.power_since = 0.0
         d.power(-3000, DistributionMode.MANUAL)
@@ -163,7 +163,7 @@ def test_power_takes_third_party_control_and_writes_the_signed_setpoint(monkeypa
         d.power_since = 0.0
         d.power(60, DistributionMode.MANUAL)
         assert await wait_for(lambda: len(fake.writes) == 2)
-        assert fake.writes[1] == (SETPOINT, [0, 0])
+        assert fake.writes[1] == (SETPOINT, encode(60, "int32"))
         d.unload()
 
     asyncio.run(scenario())
