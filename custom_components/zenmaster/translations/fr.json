@@ -752,7 +752,7 @@
       },
       "allow_control": {
         "name": "Autoriser le pilotage",
-        "description": "ZenMaster peut piloter cet appareil ; désactivé, l'appareil ne fait que remonter ses mesures et reste hors de la flotte. Pour Deye et Marstek, ce pilotage est encore expérimental : pas encore confirmé sur du matériel réel."
+        "description": "ZenMaster peut piloter cet appareil ; désactivé, l'appareil ne fait que remonter ses mesures et reste hors de la flotte. Pour Deye, Marstek et Victron, ce pilotage est encore expérimental : pas encore confirmé sur du matériel réel."
       },
       "temp_entity": {
         "name": "Capteur de température",

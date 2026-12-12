@@ -752,7 +752,7 @@
       },
       "allow_control": {
         "name": "Allow control",
-        "description": "ZenMaster may steer this device; off, the device only reports and stays out of the fleet. For Deye and Marstek this control is still experimental: not yet confirmed on real hardware."
+        "description": "ZenMaster may steer this device; off, the device only reports and stays out of the fleet. For Deye, Marstek and Victron this control is still experimental: not yet confirmed on real hardware."
       },
       "temp_entity": {
         "name": "Temperature sensor",
