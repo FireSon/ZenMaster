@@ -752,7 +752,7 @@
       },
       "allow_control": {
         "name": "Zezwól na sterowanie",
-        "description": "ZenMaster może sterować tym urządzeniem; wyłączone, urządzenie tylko raportuje i pozostaje poza flotą. W przypadku Deye i Marstek sterowanie jest nadal eksperymentalne: jeszcze niepotwierdzone na prawdziwym sprzęcie."
+        "description": "ZenMaster może sterować tym urządzeniem; wyłączone, urządzenie tylko raportuje i pozostaje poza flotą. W przypadku Deye, Marstek i Victron sterowanie jest nadal eksperymentalne: jeszcze niepotwierdzone na prawdziwym sprzęcie."
       },
       "temp_entity": {
         "name": "Czujnik temperatury",

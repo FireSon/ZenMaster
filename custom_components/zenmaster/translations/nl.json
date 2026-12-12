@@ -752,7 +752,7 @@
       },
       "allow_control": {
         "name": "Sturing toestaan",
-        "description": "ZenMaster mag dit apparaat sturen; uit meet het apparaat alleen en blijft buiten de vloot. Bij Deye en Marstek is de sturing nog experimenteel: nog niet op echte hardware bevestigd."
+        "description": "ZenMaster mag dit apparaat sturen; uit meet het apparaat alleen en blijft buiten de vloot. Bij Deye, Marstek en Victron is de sturing nog experimenteel: nog niet op echte hardware bevestigd."
       },
       "temp_entity": {
         "name": "Temperatuursensor",
