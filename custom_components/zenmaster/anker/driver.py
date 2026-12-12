@@ -33,10 +33,10 @@ PRODUCTS: dict[str, Product] = {
     "DNN3": Product("XEAC", False),
     "DN7M": Product("E5000Pro", True),
     "DPM4": Product("E5000Pro", True),
-    # Solarbank Max and XE: the same register map as the Max AC (config/482b2e95..., 3c176e10...); whether their PV sits behind the pack is not known, so counted like the Max AC until a tester confirms
-    "DMY6": Product("Max", False),
-    "DN9U": Product("Max", False),
-    "DPTK": Product("Max", False),
+    # Solarbank Max has a DC-coupled PV input like the E5000 Pro (Omnibattery PR#952); XE: the same register map as the Max AC (config/482b2e95..., 3c176e10...), whether its PV sits behind the pack is not known, so counted like the Max AC until a tester confirms
+    "DMY6": Product("Max", True),
+    "DN9U": Product("Max", True),
+    "DPTK": Product("Max", True),
     "DNMT": Product("XE", False),
     "DPP5": Product("XE", False),
     "DNN4": Product("XE", False),

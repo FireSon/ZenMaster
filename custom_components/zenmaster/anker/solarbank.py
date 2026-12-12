@@ -24,7 +24,6 @@ _LOGGER = logging.getLogger(__name__)
 
 PORT = 502
 SLOW_EVERY = 15  # temperature, capacity, limits and operating mode once per this many polls
-MIN_W = 100  # 1 to 99 W is refused by the device (anker-charging#103): such a request becomes 0
 PWR_MAX = 3500  # W both ways until the device reports its own limits (10036/10038); Omnibattery's envelope for the family
 
 # holding registers: the operating mode and the setpoint, which lives in RAM and may be written as often as needed (anker-charging#91),
@@ -84,11 +83,6 @@ class AnkerSolarbank(PolledDevice):
     async def disconnect(self) -> None:
         self.client.close()
 
-    def clamp(self, watts: int) -> int:
-        # within the base limits, and 1 to 99 W becomes 0: the device refuses those (anker-charging#103)
-        watts = super().clamp(watts)
-        return 0 if abs(watts) < MIN_W else watts
-
     def entity_create(self) -> None:
         HaSensor(self, "soc", uom="%", device_class="battery", state_class="measurement")
         HaSensor(self, "soc_min", uom="%", state_class="measurement")  # the device's own discharge limit
@@ -122,7 +116,8 @@ class AnkerSolarbank(PolledDevice):
                 if self.mode_mask is not None and not self.mode_mask >> MODE_BIT[THIRD_PARTY] & 1:
                     _LOGGER.warning("Anker %s: Third-Party Control not offered by the firmware (mode mask %s)", self.name, self.mode_mask)
                     return
-                ok = await self.write(MODE, THIRD_PARTY) and await self.write(SETPOINT, watts, "int32")
+                # the mode is written only when the device is not in it yet: a mode write on every setpoint may reset the device's control
+                ok = (await self.read(MODE, "uint16", holding=True) == THIRD_PARTY or await self.write(MODE, THIRD_PARTY)) and await self.write(SETPOINT, watts, "int32")
                 self._control = True
             else:
                 ok = await self.write(SETPOINT, 0, "int32")
