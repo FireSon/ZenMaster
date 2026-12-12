@@ -1,4 +1,4 @@
-import type { Schema, PlanSeries, SaveResult, HistoryDay, RowAction, Explain } from '../types.js';
+import type { Schema, PlanSeries, SaveResult, HistoryDay, RowAction, Explain, LogLine, DeviceCounts } from '../types.js';
 
 // Thin client for the UI <-> backend contract. Standalone (tools/ui_server.py) uses HTTP
 // POST /api/<cmd>; inside HA the panel installs a websocket transport (same payloads).
@@ -63,6 +63,8 @@ export const api = {
   play: (values: Record<string, Record<string, unknown>>, series: Record<string, number[]>) => call<PlanReply>('play', { values, series }),
   getHistory: () => call<{ days: HistoryDay[] }>('get_history'),
   getDay: (day: string) => call<PlanSeries[]>('get_day', { day }),
+  // the log lines of the integration numbered after this one, and the counts per device
+  getLog: (after: number) => call<{ lines: LogLine[]; devices: DeviceCounts[] }>('get_log', { after }),
   // The settings tab (distribution, price, zendure): one singleton edit at a time.
   saveSchema: (action: SchemaAction, section: string, payload?: Record<string, unknown>) =>
     call<SaveResult>('save_schema', { action, section, payload }),

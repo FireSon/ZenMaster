@@ -5,6 +5,7 @@ import logging
 
 from .const import DOMAIN
 from .entity import migrate_unique_ids
+from .log import LOGGER
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "binary_sensor", "select", "switch", "button", "time", "update"]
@@ -36,6 +37,7 @@ async def async_setup_entry(hass, entry) -> bool:
         # no unload follows a failed setup: a broker or connection a driver opened would keep its port for the retry
         for driver in coordinator.drivers.values():
             await driver.unload()
+        LOGGER.removeHandler(coordinator.log)
         raise
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await _async_register_frontend(hass)

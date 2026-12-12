@@ -23,6 +23,7 @@ from .config import ConfigField
 from .const import DOMAIN, PANEL_TITLE, DistributionMode, DistributionModi, Phase, PhaseModi, watt_factor
 from .device import DeviceState, DistributionDevice
 from .entity import EntityDevice, snakecase
+from .log import EVENT
 from .number import HaNumber
 from .select import HaSelect
 from .sensor import HaSensor
@@ -71,6 +72,8 @@ class Distribution(EntityDevice):
         ConfigField("phases", {"select": {"options": [{"value": "3", "label": "3"}, {"value": "1", "label": "1"}]}}, cast=int, required=False),
         ConfigField("max_output", {"number": {"min": 0, "step": 100, "unit_of_measurement": "W"}}, cast=int, required=False),
         ConfigField("p1_device", {"device": {}}, cast=str, required=False),
+        ConfigField("diagnostics", {"boolean": {}}, cast=bool, required=False),
+        ConfigField("log_level", {"select": {"options": [{"value": "default", "label": "default"}, {"value": "info", "label": "info"}, {"value": "debug", "label": "debug"}]}}, cast=str, required=False, visible_when={"diagnostics": True}),
         *(ConfigField(k, {"entity": {}}, readonly=True) for k in ("mode", "manual_power", "setpoint_correction", "soc", "available_kwh", "capacity_kwh", "charge_power", "discharge_power", "charge_power_aggr", "discharge_power_aggr", "grid_import", "grid_export", "grid_l1", "grid_l2", "grid_l3", "optimize", "savings_today", "cost_today", "cost_expected")),
     ]
 
@@ -78,6 +81,8 @@ class Distribution(EntityDevice):
         dr.async_get(hass).async_get_or_create(config_entry_id=entry_id, config_subentry_id=subentry_id, identifiers={(DOMAIN, PANEL_TITLE)}, name="Distribution")  # display name only; ids stay on PANEL_TITLE
         EntityDevice.__init__(self, hass, PANEL_TITLE, DOMAIN, subentry_id=subentry_id)  # ids on "zenmaster", not the split "zen_master"
         self.p1_device: str = ""
+        self.diagnostics: bool = False  # the diagnostics tab in the panel
+        self.log_level: str = "default"  # default leaves the level to Home Assistant
         self.ignored = 0.0  # W the short-load consumers draw now, set by the coordinator on every P1 tick
         self.on_save: Callable | None = None  # set by the coordinator: persists the store
         self.on_capacity: Callable | None = None  # set by the coordinator: solves the plan again when a battery joins or leaves
@@ -256,7 +261,7 @@ class Distribution(EntityDevice):
 
     async def update_mode(self, entity: HaSelect, _operation: Any) -> None:
         mode = DistributionMode(entity.value)
-        _LOGGER.info("Update operation: %s", mode)
+        EVENT.info("Mode set by the user: %s", mode.name)
 
         if mode != DistributionMode.OFF and (len(self.devices) == 0 or all(d.state in (DeviceState.OFFLINE, DeviceState.NOGRID, DeviceState.CONTROLLER) for d in self.devices)):
             _LOGGER.warning("No devices online, not possible to start the operation")

@@ -1,4 +1,8 @@
-export type TabId = 'dashboard' | 'devices' | 'solar' | 'cijfers' | 'settings';
+export type TabId = 'dashboard' | 'devices' | 'solar' | 'cijfers' | 'settings' | 'diagnostics';
+// a log line of the integration: its number, time in seconds, level, the part that logged it and the text
+export interface LogLine { n: number; t: number; level: string; name: string; msg: string }
+// what a device was sent in the last 24 hours, per route, and the last thing that went wrong
+export interface DeviceCounts { name: string; error: string; zensdk?: number; rejected?: number; failed?: number; mqtt?: number; ble?: number }
 export type Theme = 'light' | 'dark';
 
 // One SolverData series from /api/get_plan.
@@ -60,6 +64,9 @@ export interface HistoryDay {
   solar: number;
   accu: number;
   net: number;
+  export: number;
+  load: number;  // kWh the house used, from the energy balance
+  plan: { load: number; solar: number; import: number; export: number; cost: number } | null;  // what the plan at midnight expected of that day
   autarky: number | null;
   cost: number;  // € the grid cost that day, from the cost log
   save_battery: number;  // € the battery saved

@@ -12,6 +12,7 @@ import numpy as np
 import highspy
 
 from ..const import Phase
+from ..log import EVENT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -305,6 +306,7 @@ class LpSolver:
             return solver.getModelStatus(), np.asarray(sol.col_value, float), duals
 
         status, x, self.duals = await asyncio.get_running_loop().run_in_executor(None, solve)
+        EVENT.info("Solver ran: %s", status.name)
         self._last_lp_status = 0 if status == highspy.HighsModelStatus.kOptimal else 1
         if self._last_lp_status != 0:
             _LOGGER.warning("LP solve not optimal: %s", status)

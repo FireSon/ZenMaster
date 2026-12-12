@@ -447,6 +447,15 @@ def test_selling_to_the_grid_forces_the_plan_setpoint() -> None:
     assert dist.solver_entry._plan_direction() is DistributionMode.INDIVIDUAL
 
 
+def test_the_solver_reports_its_mode_only_when_it_changes(caplog) -> None:
+    dist = make_distribution([FakeDevice("d1", 60.0)])
+    _plan(dist, 0.0, 8.55, 0.0, 8.55)
+    with caplog.at_level("INFO", logger="custom_components.zenmaster.event"):
+        dist.solver_entry._apply_plan_mode()
+        dist.solver_entry._apply_plan_mode()
+    assert [r.getMessage() for r in caplog.records] == ["Mode set by the solver: INDIVIDUAL"]
+
+
 def test_charging_out_of_the_grid_forces_the_plan_setpoint() -> None:
     dist = make_distribution([FakeDevice("d1", 60.0)])
     _plan(dist, 9.75, 0.0, 9.70, 0.0)
@@ -496,7 +505,7 @@ def _postrun(dist: Distribution, charge: list[float], discharge: list[float], pr
     b = dist.solver_entry
     b._bat_charge, b._bat_discharge = SimpleNamespace(dest=SimpleNamespace(data=bc)), SimpleNamespace(dest=SimpleNamespace(data=bd))
     b.grid_buy, b.grid_sell = SimpleNamespace(dest=SimpleNamespace(data=bc)), SimpleNamespace(dest=SimpleNamespace(data=bd))
-    b.entry_postrun(SimpleNamespace(price_buy=SimpleNamespace(data=p), price_sell=SimpleNamespace(data=p), horizon=96, summary=[], duals=None, _last_slot=0))
+    b.entry_postrun(SimpleNamespace(price_buy=SimpleNamespace(data=p), price_sell=SimpleNamespace(data=p), solar=SimpleNamespace(data=np.full(108, 2.0)), horizon=96, summary=[], duals=None, _last_slot=0))
     return dist.entities["savings_today"].state
 
 
@@ -990,6 +999,17 @@ async def test_the_cost_log_books_one_quarter_and_leaves_a_gap_missing() -> None
     log = dist.solver_entry.costlog
     assert [(q["start"], q["import"], q["cost"]) for q in log.quarters] == [(int(datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc).timestamp()), 1.0, 0.3)]
     assert dist.entities["cost_today"].state == pytest.approx(0.3)
+
+
+def test_the_plan_at_midnight_is_kept_for_that_day() -> None:
+    # 2 kW of sun all day; the plan buys and charges 1 kW for an hour at 30 cent
+    dist = make_distribution([])
+    dist.solver_entry._now = datetime(2026, 1, 1, 20, 0)
+    _postrun(dist, [1.0] * 4, [0.0] * 4, [0.30] * 4)
+    assert dist.solver_entry.costlog.plans == {}  # a run later on the day is no plan for that day
+    dist.solver_entry._now = datetime(2026, 1, 2, 0, 0)
+    _postrun(dist, [1.0] * 4, [0.0] * 4, [0.30] * 4)
+    assert dist.solver_entry.costlog.plans == {"2026-01-02": {"solar": pytest.approx(48.0), "import": pytest.approx(1.0), "export": 0.0, "cost": pytest.approx(0.30), "load": pytest.approx(48.0)}}
 
 
 def test_the_expected_cost_is_the_booked_cost_plus_the_plan_over_the_rest_of_today() -> None:

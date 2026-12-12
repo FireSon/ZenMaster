@@ -1021,6 +1021,14 @@
       "mqtt_log": {
         "name": "Journal MQTT",
         "description": "Écrit chaque message MQTT brut, secrets masqués, dans zenmaster_mqtt.jsonl du dossier de configuration de Home Assistant (20 Mo par fichier, 3 anciens fichiers conservés)"
+      },
+      "diagnostics": {
+        "name": "Diagnostic",
+        "description": "Affiche l'onglet Diagnostic dans le panneau, avec les lignes de journal de ZenMaster."
+      },
+      "log_level": {
+        "name": "Niveau de journal",
+        "description": "Ce que ZenMaster journalise. Default laisse le choix à Home Assistant (avertissements et erreurs) ; info et debug journalisent davantage, aussi dans le fichier journal de Home Assistant."
       }
     },
     "section": {
@@ -1308,6 +1316,9 @@
           "label": "Paramètres",
           "subtitle": "Configurer le système, le prix, la prévision et la flotte.",
           "title": "Réglages"
+        },
+        "diagnostics": {
+          "label": "Diagnostic"
         }
       },
       "trend": {
@@ -1348,6 +1359,29 @@
         "unknown_product": "Modèle inconnu",
         "cannot_connect": "Aucune réponse à cette adresse",
         "invalid_auth": "Nom d'utilisateur ou mot de passe incorrect"
+      },
+      "log": {
+        "seg_writes": "Écritures",
+        "seg_check": "Plan",
+        "check": "Plan face à la réalité",
+        "check_hint": "attendu à minuit / mesuré (écart)",
+        "check_none": "Pas encore de jour avec un plan de minuit.",
+        "day": "Jour",
+        "load": "Consommation",
+        "solar": "Solaire",
+        "import": "Soutirage",
+        "export": "Injection",
+        "cost": "Coût",
+        "writes": "Écritures, dernières 24 heures",
+        "device": "Appareil",
+        "rejected": "Refusées",
+        "failed": "Échouées",
+        "error": "Dernière erreur",
+        "no_devices": "Aucun appareil.",
+        "events": "Événements",
+        "lines": "Journal",
+        "copy": "Copier",
+        "empty": "Pas encore de lignes."
       }
     }
   }

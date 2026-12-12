@@ -10,10 +10,11 @@ import { PANEL_COLORS, chartData, headStats, summaryView, type HeadStats } from 
 import { byKind, fleetDevices } from './service/drivers.js';
 import './components/zm-overview.js';
 import './components/zm-cijfers.js';
+import './components/zm-log.js';
 import './components/zm-forecast.js';
 import './components/zm-settings.js';
 
-const TAB_LABEL: Record<TabId, string> = { dashboard: 'Planning', devices: 'Apparaten', solar: 'Solar', cijfers: 'History', settings: 'Settings' };
+const TAB_LABEL: Record<TabId, string> = { dashboard: 'Planning', devices: 'Apparaten', solar: 'Solar', cijfers: 'History', settings: 'Settings', diagnostics: 'Diagnose' };
 
 // the scenario amount of a play plan: the grid cost over the horizon minus what the batteries hold more at the end than at the start
 const amount = (summary: Explain['summary']): number | null => { const c = summary?.find((x) => x.code === 'cost')?.v; return c ? c.eur - (c.stock ?? 0) : null; };
@@ -84,7 +85,9 @@ export class ZmApp extends LitElement {
   // a dynamic price provider turns the solver on; without one the planning is hidden and the fleet, the solar groups and the settings stay
   private get _solver(): boolean { return (this._config?.price?.provider ?? 'none') !== 'none'; }
   private _tabIds(): TabId[] {
-    return this._solver ? ['dashboard', 'devices', 'solar', 'cijfers', 'settings'] : ['devices', 'solar', 'settings'];
+    const tabs: TabId[] = this._solver ? ['dashboard', 'devices', 'solar', 'cijfers', 'settings'] : ['devices', 'solar', 'settings'];
+    // the diagnostics tab is a setting on the ZenMaster card
+    return this._config?.distribution?.diagnostics ? [...tabs, 'diagnostics'] : tabs;
   }
 
   private _window(tab: TabId): [number, number] {
@@ -275,6 +278,7 @@ export class ZmApp extends LitElement {
       case 'cijfers': return html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"></path><path d="M3.5 3.5v5h5"></path><path d="M12 7.5V12l3 2"></path></svg>`;
       case 'devices': return html`<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="17" height="11" rx="3" fill-opacity="0.18"></rect><path d="M22 10.5v3" fill="none"></path><rect x="5.5" y="9.5" width="7" height="5" rx="1.4" stroke="none"></rect></svg>`;
       case 'solar': return html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"></path></svg>`;
+      case 'diagnostics': return html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2.5"></rect><path d="M8 8.5h8M8 12h8M8 15.5h5"></path></svg>`;
       case 'settings': return html`<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path
         d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65
            0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65
@@ -289,6 +293,7 @@ export class ZmApp extends LitElement {
       case 'dashboard': return html`<zm-overview view="plan" .d=${this._d} .theme=${this._theme} .config=${this._config} .schema=${this._schema} .hass=${this.hass} .actions=${this._actions} .tiles=${this._tiles} .add=${this._add} .version=${this._version}
         .play=${this._p} .playing=${this._play} .knobs=${this._knobs} .scenEur=${this._scen} .refEur=${this._ref} .playErr=${this._playErr} @zm-play=${() => { this._play = !this._play; this._playRun(true); }} @zm-knobs=${(e: CustomEvent) => { this._knobs = e.detail; this._playRun(false); }}></zm-overview>`;
       case 'cijfers': return html`<zm-cijfers .d=${this._d} .theme=${this._theme}></zm-cijfers>`;
+      case 'diagnostics': return html`<zm-log .days=${this._history}></zm-log>`;
       case 'devices': return html`<zm-overview view="tiles" .d=${this._d} .theme=${this._theme} .config=${this._config} .schema=${this._schema} .hass=${this.hass} .actions=${this._actions} .tiles=${this._tiles} .add=${this._add} .version=${this._version}></zm-overview>`;
       case 'settings': return html`<zm-settings .schema=${this._schema} .config=${this._config} .hass=${this.hass} ></zm-settings>`;
       case 'solar': return html`<zm-forecast .d=${this._d} .theme=${this._theme} .schema=${this._schema} .config=${this._config} .hass=${this.hass} .add=${this._add}></zm-forecast>`;

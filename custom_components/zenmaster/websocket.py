@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, OPEN_METEO_URL, SchemaAction, stat_to_time, watt_factor
 from .coordinator import SUBENTRY_TYPES, title_taken
+from .log import sent
 from .solver.consumers.short_load import ShortLoad
 from .solver.forecast import SolarPanel
 
@@ -172,6 +173,8 @@ async def ws_save_schema(hass, connection, msg):
     if device is coord.prices and (otp := str(payload.get("otp") or payload.get("password") or "")):
         await coord._tick(rebuild=True)  # the provider this save selected exists before its code is exchanged
         hass.async_create_task(coord.prices.authorise(hass, otp))  # the code rides along with this save and is never stored
+    if device is coord.distribution:
+        coord.log.use(coord.distribution.log_level)  # the level chosen on the settings card counts at once
     if device is coord.distribution and coord.distribution.p1_device:
         coord._track_p1(coord.distribution.p1_device)  # a different P1 meter is read from now on
     # one phase: every battery and consumer goes to L1 now, not at the next nightly detection
@@ -360,7 +363,7 @@ async def ws_get_history(hass, connection, msg):
         return
     # the day and hour statistics of the window, then one row per calendar day from them
     daily, hourly = await _history_stats(hass, ids, wanted)
-    connection.send_result(msg["id"], {"days": _history_days(daily, hourly, ids, panels, coord.battery.costlog.days)})
+    connection.send_result(msg["id"], {"days": _history_days(daily, hourly, ids, panels, coord.battery.costlog.days, coord.battery.costlog.plans)})
 
 
 async def _history_stats(hass, ids, wanted):
@@ -376,8 +379,8 @@ async def _history_stats(hass, ids, wanted):
     return daily, hourly
 
 
-def _history_days(daily, hourly, ids, panels, costs):
-    # per calendar day the solar, battery and grid energy, the autarky, the cost log's money and how well the forecast held
+def _history_days(daily, hourly, ids, panels, costs, plans):
+    # per calendar day the solar, battery and grid energy, the autarky, the cost log's money, how well the forecast held and what the plan at midnight expected
     def day_of(row):
         return dt_util.as_local(stat_to_time(row.get("start"))).date()
 
@@ -427,6 +430,9 @@ def _history_days(daily, hourly, ids, panels, costs):
             "solar": round(solar.get(day, 0.0), 1),
             "accu": round(accu.get(day, 0.0), 1),
             "net": round(imported, 1),
+            "export": round(export.get(day, 0.0), 1),
+            "load": round(consumed, 1),
+            "plan": plans.get(day.isoformat()),
             "autarky": round(max(0.0, min(100.0, (consumed - imported) / consumed * 100)), 0) if consumed > 0 else None,
             "cost": round(cost.get("cost", 0.0), 2),
             "save_battery": round(cost.get("battery", 0.0), 2),
@@ -493,9 +499,20 @@ async def ws_get_day(hass, connection, msg):
     connection.send_result(msg["id"], [{"id": sid, "uom": "", "source": "recorder", "known": None, "values": v} for sid, v in series.items()])
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_log", vol.Optional("after", default=0): int})
+@websocket_api.require_admin
+@callback
+def ws_get_log(hass, connection, msg):
+    # the log lines the panel does not have yet, those numbered after the last one it saw, and per device what it was sent in the last 24 hours
+    if (coord := _coordinator(hass)) is None:
+        connection.send_result(msg["id"], {"lines": [], "devices": []})
+        return
+    connection.send_result(msg["id"], {"lines": [line for line in list(coord.log.lines) if line["n"] > msg["after"]], "devices": sent(coord.devices)})
+
+
 def async_register_ws(hass: HomeAssistant) -> None:
     if hass.data.get(f"{DOMAIN}_ws"):
         return
     hass.data[f"{DOMAIN}_ws"] = True
-    for handler in (ws_get_schema, ws_get_plan, ws_play, ws_get_history, ws_get_day, ws_price_auth, ws_consumer_action, ws_save_schema, ws_subentry_add, ws_subentry_update, ws_subentry_delete, ws_subscribe_plan, ws_zendure_pair):
+    for handler in (ws_get_log, ws_get_schema, ws_get_plan, ws_play, ws_get_history, ws_get_day, ws_price_auth, ws_consumer_action, ws_save_schema, ws_subentry_add, ws_subentry_update, ws_subentry_delete, ws_subscribe_plan, ws_zendure_pair):
         websocket_api.async_register_command(hass, handler)

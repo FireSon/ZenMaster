@@ -2,10 +2,12 @@
 
 import asyncio
 import importlib
+import logging
 import sys
 import types
 
 import homeassistant.components.websocket_api as websocket_api
+import homeassistant.core
 
 from custom_components.zenmaster.anker.driver import AnkerDriver
 from custom_components.zenmaster.const import DOMAIN
@@ -15,6 +17,7 @@ from test_subentries import _coord
 websocket_api.websocket_command = lambda schema: (lambda f: f)
 websocket_api.async_response = lambda f: f
 websocket_api.require_admin = lambda f: f
+homeassistant.core.callback = lambda f: f
 sys.modules.pop("custom_components.zenmaster.websocket", None)
 websocket = importlib.import_module("custom_components.zenmaster.websocket")
 
@@ -162,3 +165,15 @@ def test_a_code_saved_with_the_prices_is_exchanged_after_the_rebuild() -> None:
 
     asyncio.run(scenario())
     assert calls == [("tick", True), ("authorise", "123456"), ("tick", True)]
+
+
+def test_the_panel_gets_only_the_log_lines_it_does_not_have() -> None:
+    coord, _entry = _coord()
+    for i in range(3):
+        coord.log.emit(logging.LogRecord("custom_components.zenmaster.solver", logging.WARNING, "", 0, "line %d", (i,), None))
+    connection = Connection()
+    hass = types.SimpleNamespace(data={DOMAIN: {"entry": coord}})
+    websocket.ws_get_log(hass, connection, {"id": 1, "after": 0})
+    websocket.ws_get_log(hass, connection, {"id": 2, "after": 2})
+    assert [[line["msg"] for line in r["lines"]] for r in connection.results] == [["line 0", "line 1", "line 2"], ["line 2"]]
+    logging.getLogger("custom_components.zenmaster").removeHandler(coord.log)
