@@ -116,7 +116,8 @@ class AnkerSolarbank(PolledDevice):
                 if self.mode_mask is not None and not self.mode_mask >> MODE_BIT[THIRD_PARTY] & 1:
                     _LOGGER.warning("Anker %s: Third-Party Control not offered by the firmware (mode mask %s)", self.name, self.mode_mask)
                     return
-                ok = await self.write(MODE, THIRD_PARTY) and await self.write(SETPOINT, watts, "int32")
+                # the mode is written only when the device is not in it yet: a mode write on every setpoint may reset the device's control
+                ok = (await self.read(MODE, "uint16", holding=True) == THIRD_PARTY or await self.write(MODE, THIRD_PARTY)) and await self.write(SETPOINT, watts, "int32")
                 self._control = True
             else:
                 ok = await self.write(SETPOINT, 0, "int32")
