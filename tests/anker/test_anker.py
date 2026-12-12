@@ -4,6 +4,8 @@ import asyncio
 import time
 import types
 
+import pytest
+
 import custom_components.zenmaster.anker.solarbank as solarbank_module
 from custom_components.zenmaster.anker.driver import AnkerDriver, product_code
 from custom_components.zenmaster.anker.solarbank import MODE, MODE_MASK, SETPOINT, THIRD_PARTY
@@ -131,9 +133,10 @@ def test_poll_fills_the_distribution_fields(monkeypatch) -> None:
     asyncio.run(scenario())
 
 
-def test_e5000_counts_its_pv_on_the_ac_side(monkeypatch) -> None:
+@pytest.mark.parametrize("sn", ["123DN7M4567890123", "123DMY64567890123"])
+def test_dc_coupled_models_count_their_pv_on_the_ac_side(monkeypatch, sn) -> None:
     async def scenario() -> None:
-        driver, d, fake = start(monkeypatch, "123DN7M4567890123")
+        driver, d, fake = start(monkeypatch, sn)
         fake.set(10008, -300, "int32")  # the pack charges 300 W while the array makes 1000 W: 700 W goes out on the AC side
         fake.set(10002, 1000, "int32")
         assert await wait_for(lambda: d.power_actual == 700)
