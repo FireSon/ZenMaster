@@ -59,21 +59,38 @@ def test_the_counts_cover_the_last_24_hours(monkeypatch) -> None:
     assert (counts.total(), counts.error) == ({"zensdk": 2, "failed": 1}, "TimeoutError()")
 
 
-async def test_the_download_holds_no_secret_and_no_serial(monkeypatch, log) -> None:
+async def test_the_download_holds_only_known_settings_without_secret_or_serial(monkeypatch, log) -> None:
     from types import SimpleNamespace
 
     from custom_components.zenmaster import diagnostics
+    from custom_components.zenmaster.config import Config, ConfigField
     from custom_components.zenmaster.const import DOMAIN
 
     # Home Assistant's own helper is not in the test shell: the same rule, the value of a named key replaced at every depth
     redact = lambda data, keys: {k: diagnostics.REDACTED if k in keys else redact(v, keys) for k, v in data.items()} if isinstance(data, dict) else [redact(v, keys) for v in data] if isinstance(data, list) else data
     monkeypatch.setattr(diagnostics, "async_redact_data", redact)
+
+    class Driver:
+        CONFIG = [ConfigField("id", {"text": {}}, cast=str, is_key=True), ConfigField("mqtt_host", {"text": {}}, cast=str), ConfigField("mqtt_user", {"text": {}}, cast=str), ConfigField("mqtt_psw", {"text": {"type": "password"}}, cast=str), ConfigField("account", {"text": {}}, cast=str)]
+        id, mqtt_host, mqtt_user, mqtt_psw, account = "zendure", "10.0.0.5", "broker-user", "broker-secret", "me@example.com"
+
+    class Device:
+        CONFIG = [ConfigField("device_id", {"text": {}}, cast=str, is_key=True), ConfigField("ip", {"text": {}}, cast=str)]
+        device_id, ip, title, subentry_id = "SN123", "10.0.0.7", "Accu", "a"
+
+    class Consumer:
+        CONFIG = [ConfigField("id", {"text": {}}, cast=str, is_key=True), ConfigField("max_power_kw", {"number": {}}, cast=float)]
+        id, max_power_kw = "c", 2.0
+
     EVENT.info("Found Zendure device: %s (%s)", "SN123", "solarflow")
-    device = SimpleNamespace(title="Accu", counts=Counts())
+    (device := Device()).counts = Counts()
     device.counts.add("zensdk")
-    entry = SimpleNamespace(entry_id="entry", subentries={"a": SimpleNamespace(subentry_type="zendure", title="Accu", data={"sn": "SN123", "ip": "10.0.0.5", "blemac": "AA:BB"})})
-    coord = SimpleNamespace(config=SimpleNamespace(payload={"zendure": {"apptoken": "secret", "mqtt_psw": "secret"}}), devices=[device], log=log)
+    entry = SimpleNamespace(entry_id="entry", subentries={"a": SimpleNamespace(title="Accu", data={"sn": "SN123", "ip": "10.0.0.7", "blemac": "AA:BB"}), "c": SimpleNamespace(title="Boiler", data={})})
+    # the Store still holds what an older version saved: it never reaches the download
+    (config := Config()).payload = {"zendure": {"wifi_ssid": "home-net", "wifi_psw": "wifi-secret", "account_psw": "account-secret"}}
+    coord = SimpleNamespace(config=config, devices=[device], distribution=SimpleNamespace(), drivers={"zendure": Driver()}, prices=SimpleNamespace(), consumers=[Consumer()], log=log)
     data = await diagnostics.async_get_config_entry_diagnostics(SimpleNamespace(data={DOMAIN: {"entry": coord}}), entry)
-    assert "SN123" not in str(data) and "secret" not in str(data) and "AA:BB" not in str(data)
-    assert data["devices"] == [{"type": "zendure", "title": "Accu", "sn": diagnostics.REDACTED, "ip": "10.0.0.5", "blemac": diagnostics.REDACTED}]
+    assert not [word for word in ("SN123", "AA:BB", "home-net", "secret", "broker-user", "me@example.com") if word in str(data)]
+    assert data["settings"]["zendure"] | {"kind": 0, "fleet": 0, "family": 0, "subentry_id": 0} == {"id": "zendure", "mqtt_host": "10.0.0.5", "mqtt_user": diagnostics.REDACTED, "mqtt_psw": True, "account": diagnostics.REDACTED, "kind": 0, "fleet": 0, "family": 0, "subentry_id": 0}
+    assert (data["settings"][diagnostics.REDACTED]["ip"], data["settings"]["consumers"]) == ("10.0.0.7", [{"name": "Boiler", "id": "c", "max_power_kw": 2.0}])
     assert (data["counts"], data["log"][-1]["msg"]) == ([{"name": "Accu", "error": "", "zensdk": 1}], f"Found Zendure device: {diagnostics.REDACTED} (solarflow)")
