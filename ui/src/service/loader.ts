@@ -95,10 +95,10 @@ export function sliceLive(start: number, end: number, config: any, which: Which 
   return { ...buildPlan(series, windowTimes(t0, count), t0, Math.max(0, HISTORY - start), config), priceKnown: c.known, explain: sliceExplain(c.explain, start, end) };
 }
 
-// one past day as it really went (get_day): the quarters of that day from midnight, without a now
+// one day as it really went (get_day): the quarters of that day from midnight, without a now; today stops at the quarter of now
 export async function loadDay(day: string, config: any): Promise<Plan> {
   const series: Record<string, number[]> = {};
-  for (const item of await api.getDay(day)) series[item.id] = item.values;
-  const t0 = new Date(`${day}T00:00`).getTime();
+  const t0 = new Date(`${day}T00:00`).getTime(), past = Math.ceil((Date.now() - t0) / SLOT_MS);
+  for (const item of await api.getDay(day)) series[item.id] = item.values.slice(0, past);
   return buildPlan(series, windowTimes(t0, Object.values(series)[0]?.length ?? 96), t0, -1, config);
 }
