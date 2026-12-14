@@ -105,7 +105,6 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.heat_state = False  # the reported heatState: while the pack heats, its input power is not counted as charged
         self.hems_state = False  # the reported hemsState: on a Hyper each write of it is a flash write, so it is only lowered when it is up
         self.smart_mode_wanted: int | None = None  # the smartMode the fleet mode last wanted: a write only on a change of it, so one flash write per change whatever the device reports
-        self.full_at: float | None = None  # the last time it was full; None until the recorder has been read
         self.soc_max_user = 0.0  # the user's soc_max while a calibration holds the device's own limit at 100 %
         self.calibrating = False  # out of the fleet and charging on to 100 %
         self.device_queue: asyncio.Queue[tuple[Command, Any]] = asyncio.Queue()

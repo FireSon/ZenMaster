@@ -409,10 +409,10 @@ def test_update_mode_guards(monkeypatch) -> None:
     assert len(notes) == 2  # both guards pass: no new notification
 
 
-def test_update_wear_computes_cycles_and_rte(monkeypatch) -> None:
+def test_update_wear_computes_cycles_and_rte(monkeypatch, caplog) -> None:
     d1 = FakeDevice("d1", 60.0)  # 10 kWh
     dist = make_distribution([d1])
-    for key, eid in (("battery_input_aggr", "sensor.d1_in"), ("battery_output_aggr", "sensor.d1_out"), ("soc", "sensor.d1_soc")):
+    for key, eid in (("battery_input_aggr", "sensor.d1_in"), ("battery_output_aggr", "sensor.d1_out"), ("soc", "sensor.d1_soc"), ("home_input", "sensor.d1_home_in")):
         d1.entities[key] = SimpleNamespace(entity_id=eid)
     rte: list[float] = []
     d1.entities["rte"] = SimpleNamespace(update_value=lambda v: rte.append(v))
@@ -420,15 +420,32 @@ def test_update_wear_computes_cycles_and_rte(monkeypatch) -> None:
     # daily counter growth (kWh): 24 kWh in, 21.6 kWh out over the window; SoC dropped from 50% to 40%
     stats = {"sensor.d1_in": [{"change": 10.0}, {"change": 14.0}], "sensor.d1_out": [{"change": 21.6}], "sensor.d1_soc": [{"mean": 50}, {"mean": 40}]}
 
+    # the raw states: one charge that hangs half an hour on 98 % at 600 W
+    raw = {"sensor.d1_soc": [(0.0, 90), (60.0, 95), (120.0, 96), (180.0, 97), (240.0, 98), (2040.0, 99), (2100.0, 100)], "sensor.d1_home_in": [(0.0, 2000), (240.0, 600), (2100.0, 0)]}
+
+    reads: list[str] = []
+
     async def executor_job(fn, *args):
-        return stats
+        if fn is distribution_module.statistics_during_period:
+            return stats
+        reads.append(args[3])
+        return {args[3]: [SimpleNamespace(last_updated=datetime.fromtimestamp(t, timezone.utc), state=str(v)) for t, v in raw[args[3]]]}
 
     monkeypatch.setattr(distribution_module, "get_instance", lambda hass: SimpleNamespace(async_add_executor_job=executor_job))
     monkeypatch.setattr(distribution_module.dt_util, "now", lambda: datetime.now())
-    asyncio.run(dist.update_wear())
+    # three times: the raw states are read after a start and after a day in which it got full, and the tail is reported once
+    with caplog.at_level("INFO", logger="custom_components.zenmaster.event"):
+        asyncio.run(dist.update_wear())
+        asyncio.run(dist.update_wear())
+        assert len(reads) == 2
+        d1.full_at = datetime.now().timestamp()
+        asyncio.run(dist.update_wear())
+        assert len(reads) == 4
+    assert [r.getMessage() for r in caplog.records] == [f"Tail of {d1.name} learned: from 98 % it takes 0.31 kWh at 0.60 kW"]
 
     assert d1.wear == pytest.approx((24.0 + 21.6) / (2 * 10.0))  # throughput over twice the capacity
-    assert rte == [pytest.approx((21.6 - 1.0) / 24.0 * 100)]  # the 10% SoC drop corrects 1 kWh off the output
+    assert d1.tail.level == 98 and d1.tail.kwh == pytest.approx(0.6 * 31 / 60, abs=0.01) and d1.tail.kw == pytest.approx(0.6, abs=0.01)
+    assert rte == [pytest.approx((21.6 - 1.0) / 24.0 * 100)] * 3  # the 10% SoC drop corrects 1 kWh off the output; once per run
 
 
 def _plan(dist: Distribution, charge: float, discharge: float, buy: float, sell: float, probe: float = 0.0) -> None:
