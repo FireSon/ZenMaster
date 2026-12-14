@@ -22,7 +22,7 @@ class Stand(SimpleNamespace):
 def fleet(live: DistributionEntry, values: dict[str, dict[str, Any]]) -> DistributionEntry:
     real = live.distribution
     # per real battery a stand with what the plan reads of it, as values; its own panels only by their entity id
-    batteries, names = [], ("device_id", "name", "power_phase", "kwh", "soc", "soc_min", "soc_max", "state", "wear", "allow_control", "off_grid_consumer")
+    batteries, names = [], ("device_id", "name", "power_phase", "kwh", "soc", "soc_min", "soc_max", "state", "wear", "tail", "allow_control", "off_grid_consumer")
     for device in real.devices:
         battery = Stand(**{name: getattr(device, name) for name in names}, individual=None, calibrate=lambda days=device.calibrate(): days)
         battery.power_profile = [Stand(power=device.power_profile[False].power), Stand(power=device.power_profile[True].power)]

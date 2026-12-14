@@ -7,7 +7,7 @@ import logging
 import time
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
 from homeassistant.core import HomeAssistant
 
@@ -89,6 +89,12 @@ class ProfileCharge(PowerProfile):
         return device.kwh * (device.soc_max - device.soc) / 100.0
 
 
+class Tail(NamedTuple):
+    level: int  # SoC % the pack hangs on at the end of a charge
+    kwh: float  # over AC from there to full
+    kw: float  # its power while it charges there
+
+
 class DistributionDevice(EntityDevice):
     """Generic contract only; the vendor implements the behavior and keeps every field and state truthful."""
 
@@ -119,6 +125,8 @@ class DistributionDevice(EntityDevice):
         self.temp = 25.0
         self.kwh = 0.0
         self.wear = 0.0  # equivalent full cycles over the wear window, set by the distribution
+        self.tail: Tail | None = None  # learned daily in update_wear
+        self.full_at: float | None = None  # the last time it was full; None until it is known
 
         # power settings
         self.power_profile = profiles
