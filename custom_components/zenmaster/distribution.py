@@ -11,6 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from homeassistant.components import persistent_notification
 from homeassistant.components.recorder import get_instance, history
 from homeassistant.components.recorder.statistics import statistics_during_period
@@ -21,8 +22,9 @@ from homeassistant.util import dt as dt_util
 from .button import HaButton
 from .config import ConfigField
 from .const import DOMAIN, PANEL_TITLE, DistributionMode, DistributionModi, Phase, PhaseModi, watt_factor
-from .device import DeviceState, DistributionDevice
+from .device import DeviceState, DistributionDevice, Tail
 from .entity import EntityDevice, snakecase
+from .log import EVENT
 from .number import HaNumber
 from .select import HaSelect
 from .sensor import HaSensor
@@ -40,6 +42,8 @@ STOP_CHARGE = 4  # the stop rule's count limit while charging, in times the rate
 STOP_DISCHARGE = 3  # the same while discharging
 WEAR_DAYS = 7
 WEAR_BIAS = 0.6  # wear weight in the order score
+TAIL_FROM = 95  # % from where a charge to full is searched for its slowest percent
+TAIL_DAYS = 10  # days of raw states the tail is learned from
 PHASE_DAYS = 10  # how far back the detection reads the recorder; raw states live about this long
 PHASE_JUMP_W = 50  # an entity update that moves this much is a jump, everything smaller stays in the database
 PHASE_STEP_W = 150  # a device event this big is worth matching
@@ -62,6 +66,25 @@ class DistributionProfile:
     phases: list[list[DistributionDevice]] = field(default_factory=lambda: [[], [], [], []])
 
 
+def fit_tail(soc: list[tuple[float, float]], power: list[tuple[float, float]]) -> Tail | None:
+    # of the charges that reached 100 %, the one that took the most kWh from its slowest percent on
+    ts, watt, tails = np.array([t for t, _ in power]), np.array([w for _, w in power] + [0.0]), []
+    for i in range(1, len(soc)):
+        if soc[i - 1][1] < 100 <= soc[i][1]:
+            # the first moment at every percent from TAIL_FROM on, within this rise
+            j = i
+            while j > 0 and TAIL_FROM <= soc[j - 1][1] <= soc[j][1]:
+                j -= 1
+            at = [next(t for t, v in soc[j:i + 1] if v >= p) for p in range(TAIL_FROM, 101)]
+            # per percent the power held every 10 s: the kWh, and the hours it was charging
+            held = [watt[np.searchsorted(ts, np.arange(a, b, 10.0), side="right") - 1] for a, b in zip(at, at[1:])]
+            kwh, hours = [h.sum() / 360000 for h in held], [(h > 0).sum() / 360 for h in held]
+            slow = int(np.argmax(kwh))
+            if sum(hours[slow:]):
+                tails.append(Tail(TAIL_FROM + slow, sum(kwh[slow:]), sum(kwh[slow:]) / sum(hours[slow:])))
+    return max(tails, key=lambda tail: tail.kwh, default=None)
+
+
 class Distribution(EntityDevice):
     """Per-meter fleet manager (active when self.devices is non-empty)."""
 
@@ -71,6 +94,8 @@ class Distribution(EntityDevice):
         ConfigField("phases", {"select": {"options": [{"value": "3", "label": "3"}, {"value": "1", "label": "1"}]}}, cast=int, required=False),
         ConfigField("max_output", {"number": {"min": 0, "step": 100, "unit_of_measurement": "W"}}, cast=int, required=False),
         ConfigField("p1_device", {"device": {}}, cast=str, required=False),
+        ConfigField("diagnostics", {"boolean": {}}, cast=bool, required=False),
+        ConfigField("log_level", {"select": {"options": [{"value": "default", "label": "default"}, {"value": "info", "label": "info"}, {"value": "debug", "label": "debug"}]}}, cast=str, required=False, visible_when={"diagnostics": True}),
         *(ConfigField(k, {"entity": {}}, readonly=True) for k in ("mode", "manual_power", "setpoint_correction", "soc", "available_kwh", "capacity_kwh", "charge_power", "discharge_power", "charge_power_aggr", "discharge_power_aggr", "grid_import", "grid_export", "grid_l1", "grid_l2", "grid_l3", "optimize", "savings_today", "cost_today", "cost_expected")),
     ]
 
@@ -78,6 +103,8 @@ class Distribution(EntityDevice):
         dr.async_get(hass).async_get_or_create(config_entry_id=entry_id, config_subentry_id=subentry_id, identifiers={(DOMAIN, PANEL_TITLE)}, name="Distribution")  # display name only; ids stay on PANEL_TITLE
         EntityDevice.__init__(self, hass, PANEL_TITLE, DOMAIN, subentry_id=subentry_id)  # ids on "zenmaster", not the split "zen_master"
         self.p1_device: str = ""
+        self.diagnostics: bool = False  # the diagnostics tab in the panel
+        self.log_level: str = "default"  # default leaves the level to Home Assistant
         self.ignored = 0.0  # W the short-load consumers draw now, set by the coordinator on every P1 tick
         self.on_save: Callable | None = None  # set by the coordinator: persists the store
         self.on_capacity: Callable | None = None  # set by the coordinator: solves the plan again when a battery joins or leaves
@@ -159,21 +186,19 @@ class Distribution(EntityDevice):
             return None
         return await self.replay_write(start, end, hours, *pulled)
 
+    async def series(self, entity_id: str, start, end) -> list[tuple[float, float]]:
+        # numeric (timestamp, value) pairs in the window, seeded with the last value before it
+        states = await get_instance(self.hass).async_add_executor_job(history.state_changes_during_period, self.hass, start, end, entity_id, True)
+        out = []
+        for s in states.get(entity_id, []):
+            try:
+                out.append((s.last_updated.timestamp(), float(s.state)))
+            except (TypeError, ValueError):
+                continue
+        return out
+
     async def replay_pull(self, start, end) -> tuple | None:
         # the P1 total, the solar panels and every device's power, solar and soc, forward-filled onto the P1 timeline
-        recorder = get_instance(self.hass)
-
-        async def series(entity_id: str) -> list[tuple[float, float]]:
-            # numeric (timestamp, value) pairs in the window, seeded with the last value before it
-            states = await recorder.async_add_executor_job(history.state_changes_during_period, self.hass, start, end, entity_id, True)
-            out = []
-            for s in states.get(entity_id, []):
-                try:
-                    out.append((s.last_updated.timestamp(), float(s.state)))
-                except (TypeError, ValueError):
-                    continue
-            return out
-
         def fill(points: list[tuple[float, float]], timeline: list[float]) -> list[float]:
             # forward-fill a sparse series onto the master timeline; before the first point it is 0
             out, i, last = [], 0, 0.0
@@ -185,7 +210,7 @@ class Distribution(EntityDevice):
             return out
 
         # the P1 readings are the master clock; a consumed/produced pair is summed with its signs
-        p1_series = [(await series(eid), factor) for eid, factor in self.p1_entities[Phase.all]]
+        p1_series = [(await self.series(eid, start, end), factor) for eid, factor in self.p1_entities[Phase.all]]
         timeline = sorted({t for points, _ in p1_series for t, _ in points if t >= start.timestamp()})
         if not timeline:
             return None
@@ -198,7 +223,7 @@ class Distribution(EntityDevice):
         pv = [0.0] * len(timeline)
         for eid in {power_entity for power_entity, _ in self.solar_panels if power_entity}:
             factor = watt_factor(self.hass.states.get(eid))
-            for i, v in enumerate(fill(await series(eid), timeline)):
+            for i, v in enumerate(fill(await self.series(eid, start, end), timeline)):
                 pv[i] += v * factor
 
         meta, power, solar, soc = [], {}, {}, {}
@@ -220,11 +245,11 @@ class Distribution(EntityDevice):
                 }
             )
             # the device contract is one signed value: positive discharges, negative charges
-            out = fill(await series(ids["home_output"]), timeline)
-            inp = fill(await series(ids["home_input"]), timeline)
+            out = fill(await self.series(ids["home_output"], start, end), timeline)
+            inp = fill(await self.series(ids["home_input"], start, end), timeline)
             power[key] = [round(a - b) for a, b in zip(out, inp)]
-            solar[key] = [round(v) for v in fill(await series(ids["solar"]), timeline)] if ids["solar"] else [0] * len(timeline)
-            soc[key] = fill(await series(ids["soc"]), timeline)
+            solar[key] = [round(v) for v in fill(await self.series(ids["solar"], start, end), timeline)] if ids["solar"] else [0] * len(timeline)
+            soc[key] = fill(await self.series(ids["soc"], start, end), timeline)
         return timeline, p1, pv, meta, power, solar, soc
 
     async def replay_write(self, start, end, hours: float, timeline: list[float], p1: list[float], pv: list[float], meta: list, power: dict, solar: dict, soc: dict) -> str:
@@ -256,7 +281,7 @@ class Distribution(EntityDevice):
 
     async def update_mode(self, entity: HaSelect, _operation: Any) -> None:
         mode = DistributionMode(entity.value)
-        _LOGGER.info("Update operation: %s", mode)
+        EVENT.info("Mode set by the user: %s", mode.name)
 
         if mode != DistributionMode.OFF and (len(self.devices) == 0 or all(d.state in (DeviceState.OFFLINE, DeviceState.NOGRID, DeviceState.CONTROLLER) for d in self.devices)):
             _LOGGER.warning("No devices online, not possible to start the operation")
@@ -698,6 +723,12 @@ class Distribution(EntityDevice):
             kwh_in = sum(row["change"] or 0 for row in stats.get(sensors["battery_input_aggr"], []))
             kwh_out = sum(row["change"] or 0 for row in stats.get(sensors["battery_output_aggr"], []))
             d.wear = (kwh_in + kwh_out) / (2 * d.kwh) if d.kwh else 0.0  # equivalent full cycles per week
+            # the tail of its charges to full, from the raw states: after a start, and after a day in which it got full
+            if d.tail is None or (d.full_at or 0) > time.time() - 86400:
+                since = dt_util.now() - timedelta(days=TAIL_DAYS)
+                if (tail := fit_tail(*[await self.series(d.entities[key].entity_id, since, None) for key in ("soc", "home_input")])) not in (None, d.tail):
+                    EVENT.info("Tail of %s learned: from %d %% it takes %.2f kWh at %.2f kW", d.name, *tail)
+                d.tail = tail
 
             # RTE = out / in, corrected for the SoC shift between the first and the last hour of the window
             if kwh_in > 0 and (soc := stats.get(sensors["soc"], [])):

@@ -25,3 +25,19 @@ def test_a_short_load_stays_in_the_house_load() -> None:
     load.history_buckets = buckets
     asyncio.run(load.load_history(lp, datetime(2026, 12, 5)))
     assert abs(float(load.profile[0, 0, 0]) - 0.7) < 1e-9
+
+
+def test_two_consumers_on_one_meter_come_off_once() -> None:
+    # P1 1.0 kW with a charger of 0.4 kW that two cars share: the charger comes off once, not once per car
+    means = {"p1": 1.0, "charger": 0.4}
+    consumers = [SimpleNamespace(id=car, power_entity="charger", phase=Phase.all) for car in ("kia", "vw")]
+    lp = SimpleNamespace(globals={"p1": {"total": [("p1", 1)]}, "phases": 1, "batteries": [], "consumers": consumers})
+    load = BaseLoad()
+    load.profile = np.zeros((3, 7, 24))
+
+    async def buckets(lp, p1_ids, all_ids):
+        return {sid: {(wd, h): [means[sid], 1] for wd in range(7) for h in range(24)} for sid in all_ids}
+
+    load.history_buckets = buckets
+    asyncio.run(load.load_history(lp, datetime(2026, 12, 5)))
+    assert abs(float(load.profile[0, 0, 0]) - 0.6) < 1e-9

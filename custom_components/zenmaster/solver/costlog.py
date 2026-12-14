@@ -12,6 +12,7 @@ from ..const import DOMAIN, stat_to_time
 
 MONTHS = 24  # months the quarters are kept; the day totals stay (Jan, 2026-12-06)
 SAVE_S = 60  # the stores are written at most this often
+PLAN_DAYS = 30  # days a midnight plan is kept, as many as the history shows
 FLOWS = ("import", "export", "charge", "discharge", "solar_kwh", "cost", "battery", "solar")  # what a second run in the same quarter adds
 MEANS = ("buy", "sell", "stored")  # recorder flows read as the hour's mean; the rest as the change of a kWh counter
 NEEDED = {"import", "export", "charge", "discharge", "buy", "sell"}  # an hour without one of these stays missing
@@ -61,6 +62,7 @@ class CostLog:
         self.pools = [0.0, 0.0, 0.0, 0.0]  # in the fleet now: solar kWh, grid kWh, and what each cost in EUR
         self.days: dict[str, dict[str, float]] = {}  # per local date: cost, battery, solar in EUR and the quarters measured
         self.quarters: list[dict[str, float]] = []  # the quarters of the month being written
+        self.plans: dict[str, dict[str, float]] = {}  # per local date: what the plan at midnight expected of that day
         self._month = ""
         self._store: Store | None = None
         self._month_store: Store | None = None
@@ -76,6 +78,7 @@ class CostLog:
         self._store = Store(hass, 1, f"{DOMAIN}.costlog")
         data = await self._store.async_load() or {}
         self.days, self.pools, self.backfilled, self.since = data.get("days", {}), data.get("pools", self.pools), int(data.get("backfilled", 0)), data.get("since")
+        self.plans = data.get("plans", {})
 
     async def backfill(self, hass, ids: dict[str, list[str]], start: datetime, end: datetime) -> None:
         """Once: the days without any measurement in the log from the recorder's hours, priced per hour (Jan, 2026-12-06)."""
@@ -135,10 +138,15 @@ class CostLog:
             totals[key] = round(totals[key] + record[key], 5)
         totals["quarters"] += quarters
 
+    def plan(self, day: str, totals: dict[str, float]) -> None:
+        # the plan a day is held against later; the oldest falls off
+        self.plans = dict(list(self.plans.items())[1 - PLAN_DAYS:]) | {day: totals}
+        self._save()
+
     def _save(self) -> None:
         # the stores at most once per SAVE_S; without hass the log stays in memory
         if self._store is not None:
-            self._store.async_delay_save(lambda: {"days": self.days, "pools": self.pools, "backfilled": self.backfilled, "since": self.since}, SAVE_S)
+            self._store.async_delay_save(lambda: {"days": self.days, "plans": self.plans, "pools": self.pools, "backfilled": self.backfilled, "since": self.since}, SAVE_S)
         if self._month_store is not None:
             self._month_store.async_delay_save(lambda quarters=self.quarters: quarters, SAVE_S)
 

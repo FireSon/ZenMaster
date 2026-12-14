@@ -23,6 +23,7 @@ from zeroconf import ServiceStateChange
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo
 
 from .config import Config, read_field
+from .log import LOGGER, LogBuffer
 from .playground.solve import solve
 from .solver.baseload import BaseLoad
 from .solver.battery import DistributionEntry
@@ -106,6 +107,9 @@ class Coordinator:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry | None = None) -> None:
         self.hass = hass
         self.entry = entry
+        # the log lines of the integration, kept for the diagnostics tab
+        self.log = LogBuffer()
+        LOGGER.addHandler(self.log)
         self.entry_id = entry.entry_id if entry else ""
         self.devices: list[EntityDevice] = []
         # the manager lives in its own subentry, so its device and the solar groups sit on one card; created once for entries that predate it
@@ -166,6 +170,7 @@ class Coordinator:
         self.distribution.device_load(section)
         self.battery.load(self.config.section("devices", "solver"))
         self.config.deserialize(self.distribution, Distribution.CONFIG)
+        self.log.use(self.distribution.log_level)
         for driver in self.drivers.values():
             self.config.deserialize(driver, driver.CONFIG)
         self.sync_devices()
@@ -454,6 +459,7 @@ class Coordinator:
             return await solve(self.solver, self.solver._entries, dt_util.now(), values, series) if self.distribution.planning else None
 
     async def unload(self) -> None:
+        LOGGER.removeHandler(self.log)
         await self._store_save()
         if self._settle is not None:
             self._settle()

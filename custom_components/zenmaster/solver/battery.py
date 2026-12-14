@@ -11,6 +11,7 @@ import numpy as np
 from ..const import DistributionMode
 from ..device import DeviceState, DistributionDevice
 from ..distribution import WEAR_BIAS, Distribution
+from ..log import EVENT
 from ..sensor import HaSensor
 from ..switch import HaSwitch
 from .costlog import CostLog
@@ -23,6 +24,7 @@ AC_IN = 0.84  # of what a pack takes in over AC, this much comes back out
 DC_IN = 0.95  # of what a pack takes in from its own panels, this much comes back out
 WEAR_EUR = 0.03  # wear per kWh discharged, for a pack with the fleet's average wear
 CALIBRATE_EUR = 0.02  # discount per kWh in the pack at the end of the plan, for every day calibrate() counts
+TOP_EUR = 0.0001  # per quarter on the SoC above the tail level: next to nothing, it only puts the slow part of a charge last
 PROBE_KW = 0.04  # 0.01 kWh of make-believe sun in every quarter with daylight: whether the plan stores it or sells it says what real surplus should do
 
 
@@ -31,6 +33,8 @@ class BatteryUnit:
 
     def __init__(self, lp: LpSolver, device: DistributionDevice, ac_in: float) -> None:
         self.device = device
+        self.ac_in = ac_in
+        self.level, self.lost, self.kw, self.coef = 1.0, 0.0, 0.0, None  # the tail: where it starts in the window, the share of what goes in there that the SoC does not show, its power
         self.gain = 0.0  # SoC per kW in one quarter: 0.25 / the kWh of its window
         self.cap = 0.0  # kWh of its SoC window, 0 while it is offline or has no pack
         self.out_max = 0.0  # kW its inverter delivers, battery and own panels together
@@ -45,7 +49,16 @@ class BatteryUnit:
         self.dc_out = lp.column(hi=0.0, tags=("supply",), dest=lp.data(f"{key}_solar_out", "kW", name=name))
         self.soc = lp.column(lo=0.0, hi=1.0, dest=lp.data(f"{key}_soc", "0-1", name=name))
         self.probe = lp.column(hi=0.0)  # the probe's share this pack stores, over AC like a charge
-        self.rebuild = lp.row_delta(lambda t1, t2: self.soc[t1] - self.soc[t2] - self.gain * (ac_in * (self.charge[t2] + self.probe[t2]) + DC_IN * self.dc_in[t2]) + self.gain * self.discharge[t2], const=0.0, label=("soc", key, lambda: 1 / self.cap if self.cap else 0.0, "EUR/kWh"))
+        self.slow = lp.column()  # the part of the charge that goes in above the tail level
+        self.top = lp.column(cost=TOP_EUR)  # the SoC above the tail level
+        soc = lp.row_delta(lambda t1, t2: self.soc[t1] - self.soc[t2] - self.gain * (ac_in * (self.charge[t2] + self.probe[t2] - self.lost * self.slow[t2]) + DC_IN * self.dc_in[t2]) + self.gain * self.discharge[t2], const=0.0, label=("soc", key, lambda: 1 / self.cap if self.cap else 0.0, "EUR/kWh"))
+        # the SoC above the level rises on the slow part only
+        top = lp.row_delta(lambda t1, t2: self.top[t1] - self.top[t2] - self.gain * ac_in * (1 - self.lost) * self.slow[t2], const=0.0)
+        # a quarter is shared between full power under the level and the tail's power above it
+        share = lp.row_delta(lambda t1, t2: self.kw * self.charge[t2] + (self.in_max - self.kw) * self.slow[t2], hi=lambda t: self.in_max * self.kw)
+        self.rebuild = lambda: (soc(), top(), share())
+        lp.row_quarter({self.slow: 1.0, self.charge: -1.0}, hi=0.0)
+        lp.row_quarter({self.soc: 1.0, self.top: -1.0}, hi=lambda t: self.level)
         # its own panels either fill the pack or leave through its inverter, which also carries the discharge
         lp.row_quarter({self.dc_in: 1.0, self.dc_out: 1.0}, hi=lambda t: self.solar[t], label=("own_solar", key, 4.0, "EUR/kWh"))
         lp.row_quarter({self.discharge: 1.0, self.dc_out: 1.0}, hi=lambda t: self.out_max, label=("inverter", key, 4.0, "EUR/kWh"))
@@ -62,7 +75,7 @@ class BatteryUnit:
         # out of the plan: nothing flows and the SoC stays put
         if not self.cap:
             self.out_max = 0.0
-            for col in (self.charge, self.discharge, self.dc_in, self.dc_out, self.probe):
+            for col in (self.charge, self.discharge, self.dc_in, self.dc_out, self.probe, self.slow, self.top):
                 col.upper[0:h] = 0.0
             self.soc.lower[0:h] = self.soc.upper[0:h] = 0.0
             return
@@ -79,6 +92,16 @@ class BatteryUnit:
         start = max(0.0, x.kwh * (x.soc - x.soc_min) / 100 / self.cap)  # a reading under soc_min never forces a charge
         self.soc.lower[0] = self.soc.upper[0] = start
         self.soc.upper[1:h] = max(1.0, start)
+        # the tail when the upper limit lies above its level: there the SoC rises on the slow part, which takes the learned kWh at the learned kW
+        tail = x.tail if x.tail and x.tail.level < x.soc_max else None
+        self.level = (tail.level - x.soc_min) / (x.soc_max - x.soc_min) if tail else max(1.0, start)
+        shown = (1 - self.level) * self.cap / self.ac_in  # kWh over AC the SoC shows for the window above the level
+        if self.coef != (coef := (max(0.0, 1 - shown / tail.kwh), min(tail.kw, self.in_max), self.in_max) if tail else (0.0, 0.0, self.in_max)):
+            self.coef = coef
+            self.lost, self.kw = coef[:2]
+            self.rebuild()
+        self.top.upper[0:h] = max(1.0, start) - self.level
+        self.top.lower[0] = self.top.upper[0] = max(0.0, start - self.level)
         # realizable terminal value = sell price (prevents buy-to-hoard); due for a calibration, a kWh still in the pack at the end is worth a discount more, one that is discharged again earns none
         self.soc.costs[h - 1] = -self.cap * (terminal + CALIBRATE_EUR * x.calibrate())
 
@@ -276,7 +299,8 @@ class DistributionEntry(SolverEntry):
 
     def _apply_plan_mode(self) -> None:
         # plan OFF only sets the mode: the P1 tick holds every battery at 0 W while optimize is on
-        self.distribution.entities["mode"].update_value(self._plan_direction())
+        if self.distribution.entities["mode"].update_value(mode := self._plan_direction()):
+            EVENT.info("Mode set by the solver: %s", mode.name)
 
     def _rank(self, lp: LpSolver, flow) -> dict[DistributionDevice, tuple[int, float]]:
         # planned now first, the largest first; then planned later, the earliest start first; a battery without a plan in this direction is left out
@@ -389,6 +413,11 @@ class DistributionEntry(SolverEntry):
                 stock, basis, saving = self._walk(stock, basis, charge, discharge, min(charge, gb[i] * 0.25), min(discharge, gs[i] * 0.25), buy[i], sell[i])
                 expected += saving
                 cost += (gb[i] * buy[i] - gs[i] * sell[i]) * 0.25
+            # the run at midnight covers the whole day: its totals are the plan this day is held against later
+            if left == 96 and lp.horizon >= 96:
+                kwh = lambda data: float(np.sum(data[12:108])) * 0.25
+                plan = {"solar": kwh(lp.solar.data), "import": kwh(gb), "export": kwh(gs), "cost": cost}
+                self.costlog.plan(str(now.date()), plan | {"load": plan["solar"] + plan["import"] + kwh(bd) - plan["export"] - kwh(bc)})
         d.entity_update("savings_today", self.savings - self.savings_midnight + expected)
         d.entity_update("cost_expected", self.costlog.days.get(str(now.date()) if now else "", {}).get("cost", 0.0) + cost)
 

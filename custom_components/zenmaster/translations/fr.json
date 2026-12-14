@@ -96,12 +96,16 @@
                 "charge_power_entity": "Réglage de la puissance de charge",
                 "soc_entity": "État de charge",
                 "connected_entity": "Branché",
+                "car_connected_entity": "La voiture signale le branchement",
+                "pause_switch": "Interrupteur de pause",
                 "power_entity": "Mesure de puissance"
               },
               "data_description": {
                 "charge_power_entity": "Entité number qui règle la puissance de la borne.",
-                "soc_entity": "Capteur de l'état de charge de la voiture en pourcentage.",
+                "soc_entity": "Capteur de l'état de charge de la voiture en pourcentage. Vide : la voiture charge jusqu'à ce qu'elle soit pleine.",
                 "connected_entity": "Capteur binaire qui indique si le câble est branché.",
+                "car_connected_entity": "Capteur binaire de la voiture elle-même indiquant qu'elle est sur ce chargeur. Avec plusieurs voitures sur un chargeur, il détermine laquelle charge ; il compte aussi lorsque le chargeur ne signale pas son câble.",
+                "pause_switch": "Interrupteur qui met la charge en pause ; activé signifie en pause. Vide signifie que le chargeur s'arrête sur une puissance de charge de 0.",
                 "power_entity": "Capteur de la puissance électrique ou du courant de cet appareil. Les ampères sont convertis en watts à l'aide de la phase."
               }
             }
@@ -123,12 +127,16 @@
                 "charge_power_entity": "Réglage de la puissance de charge",
                 "soc_entity": "État de charge",
                 "connected_entity": "Branché",
+                "car_connected_entity": "La voiture signale le branchement",
+                "pause_switch": "Interrupteur de pause",
                 "power_entity": "Mesure de puissance"
               },
               "data_description": {
                 "charge_power_entity": "Entité number qui règle la puissance de la borne.",
-                "soc_entity": "Capteur de l'état de charge de la voiture en pourcentage.",
+                "soc_entity": "Capteur de l'état de charge de la voiture en pourcentage. Vide : la voiture charge jusqu'à ce qu'elle soit pleine.",
                 "connected_entity": "Capteur binaire qui indique si le câble est branché.",
+                "car_connected_entity": "Capteur binaire de la voiture elle-même indiquant qu'elle est sur ce chargeur. Avec plusieurs voitures sur un chargeur, il détermine laquelle charge ; il compte aussi lorsque le chargeur ne signale pas son câble.",
+                "pause_switch": "Interrupteur qui met la charge en pause ; activé signifie en pause. Vide signifie que le chargeur s'arrête sur une puissance de charge de 0.",
                 "power_entity": "Capteur de la puissance électrique ou du courant de cet appareil. Les ampères sont convertis en watts à l'aide de la phase."
               }
             }
@@ -568,6 +576,9 @@
       "max_power_kw": {
         "name": "Puissance de charge maximale"
       },
+      "min_power_kw": {
+        "name": "Puissance de charge minimale"
+      },
       "t_min": {
         "name": "Limite basse"
       },
@@ -741,7 +752,7 @@
       },
       "allow_control": {
         "name": "Autoriser le pilotage",
-        "description": "ZenMaster peut piloter cet appareil ; désactivé, l'appareil ne fait que remonter ses mesures et reste hors de la flotte. Pour Deye et Marstek, ce pilotage est encore expérimental : pas encore confirmé sur du matériel réel."
+        "description": "ZenMaster peut piloter cet appareil ; désactivé, l'appareil ne fait que remonter ses mesures et reste hors de la flotte. Pour Deye, Marstek et Victron, ce pilotage est encore expérimental : pas encore confirmé sur du matériel réel."
       },
       "temp_entity": {
         "name": "Capteur de température",
@@ -885,11 +896,19 @@
       },
       "soc_entity": {
         "name": "État de charge",
-        "description": "Capteur de l'état de charge de la voiture en pourcentage."
+        "description": "Capteur de l'état de charge de la voiture en pourcentage. Vide : la voiture charge jusqu'à ce qu'elle soit pleine."
       },
       "connected_entity": {
         "name": "Branché",
         "description": "Capteur binaire qui indique si le câble est branché."
+      },
+      "car_connected_entity": {
+        "name": "La voiture signale le branchement",
+        "description": "Capteur binaire de la voiture elle-même indiquant qu'elle est sur ce chargeur. Avec plusieurs voitures sur un chargeur, il détermine laquelle charge ; il compte aussi lorsque le chargeur ne signale pas son câble."
+      },
+      "pause_switch": {
+        "name": "Interrupteur de pause",
+        "description": "Interrupteur qui met la charge en pause ; activé signifie en pause. Vide signifie que le chargeur s'arrête sur une puissance de charge de 0."
       },
       "departure_time": {
         "name": "Heure de départ",
@@ -918,6 +937,10 @@
       "max_power_kw": {
         "name": "Puissance de charge maximale",
         "description": "Puissance maximale de la borne en kW."
+      },
+      "min_power_kw": {
+        "name": "Puissance de charge minimale",
+        "description": "La puissance de charge en kW en dessous de laquelle le chargeur ne peut pas descendre."
       },
       "derate_entity": {
         "name": "Bridage",
@@ -998,6 +1021,14 @@
       "mqtt_log": {
         "name": "Journal MQTT",
         "description": "Écrit chaque message MQTT brut, secrets masqués, dans zenmaster_mqtt.jsonl du dossier de configuration de Home Assistant (20 Mo par fichier, 3 anciens fichiers conservés)"
+      },
+      "diagnostics": {
+        "name": "Diagnostic",
+        "description": "Affiche l'onglet Diagnostic dans le panneau, avec les lignes de journal de ZenMaster."
+      },
+      "log_level": {
+        "name": "Niveau de journal",
+        "description": "Ce que ZenMaster journalise. Default laisse le choix à Home Assistant (avertissements et erreurs) ; info et debug journalisent davantage, aussi dans le fichier journal de Home Assistant."
       }
     },
     "section": {
@@ -1285,6 +1316,9 @@
           "label": "Paramètres",
           "subtitle": "Configurer le système, le prix, la prévision et la flotte.",
           "title": "Réglages"
+        },
+        "diagnostics": {
+          "label": "Diagnostic"
         }
       },
       "trend": {
@@ -1325,6 +1359,29 @@
         "unknown_product": "Modèle inconnu",
         "cannot_connect": "Aucune réponse à cette adresse",
         "invalid_auth": "Nom d'utilisateur ou mot de passe incorrect"
+      },
+      "log": {
+        "seg_writes": "Écritures",
+        "seg_check": "Plan",
+        "check": "Plan face à la réalité",
+        "check_hint": "attendu à minuit / mesuré (écart)",
+        "check_none": "Pas encore de jour avec un plan de minuit.",
+        "day": "Jour",
+        "load": "Consommation",
+        "solar": "Solaire",
+        "import": "Soutirage",
+        "export": "Injection",
+        "cost": "Coût",
+        "writes": "Écritures, dernières 24 heures",
+        "device": "Appareil",
+        "rejected": "Refusées",
+        "failed": "Échouées",
+        "error": "Dernière erreur",
+        "no_devices": "Aucun appareil.",
+        "events": "Événements",
+        "lines": "Journal",
+        "copy": "Copier",
+        "empty": "Pas encore de lignes."
       }
     }
   }

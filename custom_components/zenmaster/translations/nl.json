@@ -96,12 +96,16 @@
                 "charge_power_entity": "Laadvermogen instellen",
                 "soc_entity": "Laadtoestand",
                 "connected_entity": "Aangesloten",
+                "car_connected_entity": "Auto meldt aangesloten",
+                "pause_switch": "Pauzeschakelaar",
                 "power_entity": "Vermogensmeting"
               },
               "data_description": {
                 "charge_power_entity": "Number-entiteit waarmee het laadvermogen van de lader wordt gezet.",
-                "soc_entity": "Sensor met de laadtoestand van de auto in procenten.",
+                "soc_entity": "Sensor met de laadtoestand van de auto in procenten. Leeg: de auto laadt tot hij vol is.",
                 "connected_entity": "Binary sensor die aangeeft of de kabel is aangesloten.",
+                "car_connected_entity": "Binary sensor van de auto zelf die aangeeft dat hij aan deze lader hangt. Bij meer auto's aan één lader bepaalt hij welke auto laadt; hij telt ook als de lader zijn kabel niet meldt.",
+                "pause_switch": "Schakelaar die het laden pauzeert; aan is pauze. Leeg betekent dat de lader stopt op een laadvermogen van 0.",
                 "power_entity": "Sensor met het elektrische vermogen of de stroom van dit apparaat. Ampere wordt met de fase naar watt omgerekend."
               }
             }
@@ -123,12 +127,16 @@
                 "charge_power_entity": "Laadvermogen instellen",
                 "soc_entity": "Laadtoestand",
                 "connected_entity": "Aangesloten",
+                "car_connected_entity": "Auto meldt aangesloten",
+                "pause_switch": "Pauzeschakelaar",
                 "power_entity": "Vermogensmeting"
               },
               "data_description": {
                 "charge_power_entity": "Number-entiteit waarmee het laadvermogen van de lader wordt gezet.",
-                "soc_entity": "Sensor met de laadtoestand van de auto in procenten.",
+                "soc_entity": "Sensor met de laadtoestand van de auto in procenten. Leeg: de auto laadt tot hij vol is.",
                 "connected_entity": "Binary sensor die aangeeft of de kabel is aangesloten.",
+                "car_connected_entity": "Binary sensor van de auto zelf die aangeeft dat hij aan deze lader hangt. Bij meer auto's aan één lader bepaalt hij welke auto laadt; hij telt ook als de lader zijn kabel niet meldt.",
+                "pause_switch": "Schakelaar die het laden pauzeert; aan is pauze. Leeg betekent dat de lader stopt op een laadvermogen van 0.",
                 "power_entity": "Sensor met het elektrische vermogen of de stroom van dit apparaat. Ampere wordt met de fase naar watt omgerekend."
               }
             }
@@ -568,6 +576,9 @@
       "max_power_kw": {
         "name": "Maximaal laadvermogen"
       },
+      "min_power_kw": {
+        "name": "Minimaal laadvermogen"
+      },
       "t_min": {
         "name": "Ondergrens"
       },
@@ -741,7 +752,7 @@
       },
       "allow_control": {
         "name": "Sturing toestaan",
-        "description": "ZenMaster mag dit apparaat sturen; uit meet het apparaat alleen en blijft buiten de vloot. Bij Deye en Marstek is de sturing nog experimenteel: nog niet op echte hardware bevestigd."
+        "description": "ZenMaster mag dit apparaat sturen; uit meet het apparaat alleen en blijft buiten de vloot. Bij Deye, Marstek en Victron is de sturing nog experimenteel: nog niet op echte hardware bevestigd."
       },
       "temp_entity": {
         "name": "Temperatuursensor",
@@ -885,11 +896,19 @@
       },
       "soc_entity": {
         "name": "Laadtoestand",
-        "description": "Sensor met de laadtoestand van de auto in procenten."
+        "description": "Sensor met de laadtoestand van de auto in procenten. Leeg: de auto laadt tot hij vol is."
       },
       "connected_entity": {
         "name": "Aangesloten",
         "description": "Binary sensor die aangeeft of de kabel is aangesloten."
+      },
+      "car_connected_entity": {
+        "name": "Auto meldt aangesloten",
+        "description": "Binary sensor van de auto zelf die aangeeft dat hij aan deze lader hangt. Bij meer auto's aan één lader bepaalt hij welke auto laadt; hij telt ook als de lader zijn kabel niet meldt."
+      },
+      "pause_switch": {
+        "name": "Pauzeschakelaar",
+        "description": "Schakelaar die het laden pauzeert; aan is pauze. Leeg betekent dat de lader stopt op een laadvermogen van 0."
       },
       "departure_time": {
         "name": "Vertrektijd",
@@ -918,6 +937,10 @@
       "max_power_kw": {
         "name": "Maximaal laadvermogen",
         "description": "Maximaal laadvermogen van de lader in kW."
+      },
+      "min_power_kw": {
+        "name": "Minimaal laadvermogen",
+        "description": "Het laadvermogen in kW waar de lader niet onder kan."
       },
       "derate_entity": {
         "name": "Begrenzing",
@@ -998,6 +1021,14 @@
       "mqtt_log": {
         "name": "MQTT-log",
         "description": "Schrijft elk ruw MQTT-bericht, met geheimen gemaskeerd, naar zenmaster_mqtt.jsonl in de configmap van Home Assistant (20 MB per bestand, 3 oude bestanden bewaard)"
+      },
+      "diagnostics": {
+        "name": "Diagnose",
+        "description": "Toont het tabblad Diagnose in het paneel, met de logregels van ZenMaster."
+      },
+      "log_level": {
+        "name": "Logniveau",
+        "description": "Wat ZenMaster logt. Default laat het aan Home Assistant (waarschuwingen en fouten); info en debug loggen meer, ook naar het logbestand van Home Assistant."
       }
     },
     "section": {
@@ -1285,6 +1316,9 @@
           "label": "Settings",
           "subtitle": "Systeem, prijs, forecast en fleet configureren.",
           "title": "Instellingen"
+        },
+        "diagnostics": {
+          "label": "Diagnose"
         }
       },
       "trend": {
@@ -1400,6 +1434,29 @@
         "title": "Waarom dit plan",
         "why_charge": "stroom {price}, met verlies {bound} ≤ {value} waarde in de accu",
         "why_discharge": "stroom {price} − slijtage = {bound} ≥ {value} waarde in de accu"
+      },
+      "log": {
+        "seg_writes": "Schrijfacties",
+        "seg_check": "Plan",
+        "check": "Plan tegenover werkelijkheid",
+        "check_hint": "verwacht om middernacht / gemeten (verschil)",
+        "check_none": "Nog geen dag met een plan van middernacht.",
+        "day": "Dag",
+        "load": "Verbruik",
+        "solar": "Zon",
+        "import": "Afname",
+        "export": "Teruglevering",
+        "cost": "Kosten",
+        "writes": "Schrijfacties, laatste 24 uur",
+        "device": "Apparaat",
+        "rejected": "Afgewezen",
+        "failed": "Mislukt",
+        "error": "Laatste fout",
+        "no_devices": "Geen apparaten.",
+        "events": "Gebeurtenissen",
+        "lines": "Log",
+        "copy": "Kopiëren",
+        "empty": "Nog geen regels."
       }
     }
   }

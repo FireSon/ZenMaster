@@ -24,6 +24,7 @@ from ..config import FLEET, IDENTITY, ConfigField
 from ..const import DOMAIN, PANEL_TITLE, DistributionMode, PhaseModi
 from ..device import REPORT_WAIT_S,DeviceState, DistributionDevice, ProfileCharge, ProfileDischarge
 from ..entity import HaEntity
+from ..log import EVENT
 from ..number import HaNumber
 from ..select import HaSelect
 from ..sensor import HaSensor
@@ -62,6 +63,7 @@ def _limits(watts: int) -> dict:
 class ZendureSolarFlow(ZendureDevice, DistributionDevice):
     """Zendure battery device with MQTT/HTTP/BLE communication."""
 
+    HEMS = False  # steered over hemsEP: the hems flag is then raised and left up
     HOLD_S = 2.0  # over the broker there is no echo of the limits: a device is left alone this long after a command (measured 2026-09-22: the setpoint is in after 1.1 to 2.4 s, nothing dropped at 2 s)
 
     CONFIG = [
@@ -103,7 +105,6 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.heat_state = False  # the reported heatState: while the pack heats, its input power is not counted as charged
         self.hems_state = False  # the reported hemsState: on a Hyper each write of it is a flash write, so it is only lowered when it is up
         self.smart_mode_wanted: int | None = None  # the smartMode the fleet mode last wanted: a write only on a change of it, so one flash write per change whatever the device reports
-        self.full_at: float | None = None  # the last time it was full; None until the recorder has been read
         self.soc_max_user = 0.0  # the user's soc_max while a calibration holds the device's own limit at 100 %
         self.calibrating = False  # out of the fleet and charging on to 100 %
         self.device_queue: asyncio.Queue[tuple[Command, Any]] = asyncio.Queue()
@@ -223,6 +224,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         topic = f"iot/{self.prodkey}/{self.device_key}/{topic}"
         payload = json.dumps(command, default=lambda o: o.__dict__)
         self.mqtt.publish(topic, payload)
+        self.counts.add("mqtt")
 
     def mqtt_power(self, watts: int) -> None:
         """Broker command for a setpoint: the limits zenSDK writes, as a property write."""
@@ -296,8 +298,8 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             self.mqtt_power_off()
         elif self.connection != ConnectionType.OFFLINE:
             self.device_queue.put_nowait((Command.POWER, _limits(0)))
-        # the hems flag down on its own write after the 0 W, only when the device reports it up
-        if self.hems_state:
+        # the hems flag down on its own write after the 0 W, only when the device reports it up and is not steered behind it
+        if self.hems_state and not self.HEMS:
             self.hems_state = False
             self.entity_write(self.entities["hemsState"], 0)
         self.setpoint.update_value(0)
@@ -427,7 +429,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
 
                 # first the state, every round, whatever the command was: the broker reports in bursts, zenSDK and BLE stream, so they get a short leash
                 if self._msg_update + (OFFLINE_TIMEOUT if self.connection in (ConnectionType.CLOUD, ConnectionType.LOCAL) else STREAM_TIMEOUT) < time.time():
-                    self.connection = ConnectionType.OFFLINE
+                    self._connected(ConnectionType.OFFLINE)
                     self.power_actual = 0
                     self.set_state(DeviceState.OFFLINE)
                 # no grid on its AC side: it can neither deliver nor charge from the grid, its connection stays
@@ -488,7 +490,9 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                 self._msg_id += 1
                 body = json.dumps({**payload, "sn": self.sn, "id": self._msg_id})
                 async with session.post(f"http://{self.ip}/properties/write", data=body, headers=HTTP_HEADER, timeout=HTTP_TIMEOUT) as response:
+                    self.counts.add("zensdk")
                     if response.status >= 400:
+                        self.counts.add("rejected", f"HTTP {response.status}")
                         _LOGGER.warning("ZENSDK write rejected for %s: HTTP %s %s", self.device_id, response.status, (await response.text())[:200])
 
             # get the properties; an answer with data puts the device on zenSDK, also one that came in over the broker; an empty one leaves it to the timeout
@@ -497,17 +501,24 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             self._silent = 0
             self.update_properties(payload, now := time.time())
             if self._msg_update == now:
-                self.connection = ConnectionType.ZENSDK
+                self._connected(ConnectionType.ZENSDK)
             await self._to_own_broker(session)
 
-        except Exception:
+        except Exception as err:
             # no answer while on zenSDK: after OFFLINE_POLLS in a row offline, so the next round recovers it over HTTP, BLE or the broker
             if self.connection == ConnectionType.ZENSDK:
                 self._silent += 1
+                self.counts.add("failed", repr(err))
                 _LOGGER.warning("ZENSDK failed for %s (%s of %s)", self.device_id, self._silent, OFFLINE_POLLS)
                 if self._silent >= OFFLINE_POLLS:
                     self._silent = 0
-                    self.connection = ConnectionType.OFFLINE
+                    self._connected(ConnectionType.OFFLINE)
+
+    def _connected(self, kind: ConnectionType) -> None:
+        # the connection a round ended on; a change is an event
+        if kind != self.connection:
+            EVENT.info("%s %s", self.title, "offline" if kind == ConnectionType.OFFLINE else f"online over {kind.name}")
+        self.connection = kind
 
     async def _to_own_broker(self, session: Any) -> None:
         # the integration runs the broker and this zenSDK 3 device is reachable over HTTP but not on it: point it here. Mqtt.SetConfig reboots the device, so once per run
@@ -517,7 +528,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         body = json.dumps({"id": 1, "src": "em", "method": "Mqtt.SetConfig", "sn": self.sn, "params": {"config": {"server": self.driver.broker_host}}})
         try:
             async with session.post(f"http://{self.ip}/rpc", data=body, headers=HTTP_HEADER, timeout=HTTP_TIMEOUT) as response:
-                _LOGGER.info("Zendure %s: moved to the own broker %s (HTTP %s)", self.device_id, self.driver.broker_host, response.status)
+                EVENT.info("Zendure %s: moved to the own broker %s (HTTP %s)", self.title, self.driver.broker_host, response.status)
         except Exception as err:
             _LOGGER.warning("Zendure %s: move to the own broker failed: %s", self.device_id, err)
 
@@ -535,13 +546,13 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                     self.update_properties(json.loads(await response.text()), now := time.time())
                 # an empty reply is no recovery
                 if self._msg_update == now:
-                    self.connection = ConnectionType.ZENSDK
+                    self._connected(ConnectionType.ZENSDK)
                     return
             except Exception:
                 pass  # no luck connection
 
         if self.ble_name and await self._ble_connect():
-            self.connection = ConnectionType.BLE
+            self._connected(ConnectionType.BLE)
 
 
 class ZendureLegacy(ZendureSolarFlow):
@@ -579,7 +590,9 @@ class ZendureHub(ZendureLegacy):
 
 
 class ZendureHyper(ZendureSolarFlow):
-    """Hyper 2000: steered over properties/write of the limits, kept in RAM and the backup registers. Not hemsEP or deviceAutomation: both write the Hyper flash."""
+    """Hyper 2000: steered over hemsEP behind hemsState 1, which the device applies from RAM. The flag is raised once and stays up, with the SoC limits written once after it: each of these writes is a flash write, and only with it up the device sends its fast energy report. Not deviceAutomation: it writes the Hyper flash."""
+
+    HEMS = True
 
     def __init__(self, *args) -> None:
         super().__init__(*args)
@@ -593,8 +606,15 @@ class ZendureHyper(ZendureSolarFlow):
             self.properties_write({"autoModel": 0})
 
     def mqtt_power(self, watts: int) -> None:
-        # a raised hems flag overrules the limits: lowered once, a next report raises it again if the device holds on to it
-        if self.hems_state:
-            self.hems_state = False
-            self.entity_write(self.entities["hemsState"], 0)
-        super().mqtt_power(watts)
+        # hemsEP counts only behind hemsState 1: raised once, when the device does not report it up; behind the flag the device keeps its own pair of SoC limits, written once after it
+        if not self.hems_state:
+            self.hems_state = True
+            self.entity_write(self.entities["hemsState"], 1)
+            self.properties_write({"socSet": int(self.soc_max * 10), "minSoc": int(self.soc_min * 10)})
+        # charge carries chargePower, discharge outputPower, freq 0 applies at once
+        arguments = {"outputPower": 0, "chargePower": -watts, "freq": 0, "mode": 9, "chargeMode": 3} if watts < 0 else {"outputPower": watts, "chargePower": 0, "freq": 0, "mode": 9}
+        self.mqtt_publish("function/invoke", {"function": "hemsEP", "arguments": arguments})
+
+    def mqtt_power_off(self) -> None:
+        # 0 W over hemsEP; the flag stays up
+        self.mqtt_power(0)

@@ -26,7 +26,7 @@ The named suppliers in the last row are ANWB Energie, Vandebron and Eneco (NL), 
 
 Every provider first fetches the indicative seven-day wholesale curve of **EpexPredictor**, then overwrites it with the real prices it has. Where the real prices end is remembered, so the outlook can show which part is a forecast. NextEnergy has no real prices, so its whole curve is indicative. The fixed tariff fetches nothing: every quarter of the seven days is real, so it has no forecast tail.
 
-Refresh: on a cold start, and each day once the market publish time (13:00 for every country in the table) has passed, again every quarter until the prices for tomorrow are in. After every refresh the sell price is capped at the buy price, so the planner never sees "free money".
+Refresh: on a cold start, and each day once the market publish time (13:00 for every country in the table; 17:00 for Octopus Energy in Germany, which publishes the next day later) has passed, again every quarter until the prices for tomorrow are in. After every refresh the sell price is capped at the buy price, so the planner never sees "free money".
 
 ## Tariffs per country
 

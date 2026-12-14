@@ -80,18 +80,30 @@ Positive when the plan moved the cycle to a cheaper moment, negative when it did
 | Maximum | Full charger power from now on, ignores price and solar |
 | Ready by | Reach the departure target before the departure time, whatever the price |
 | Price (default) | Charge while it pays, up to the charge compensation price, no deadline |
-| Solar | Only the solar surplus, at least 4.2 kW |
+| Solar | Only the solar surplus, at least `min_power_kw` (default 4.2 kW) |
 | V2H (vehicle to home) | Not built yet; plans like Price |
 
 The mode holds for one session: when the cable is unplugged it goes back to Price.
 
-The energy to charge is `(target % - current state of charge) x battery capacity`. The target is the departure target (capped by the maximum state of charge) in Ready by, and the maximum state of charge in the other modes. The plan covers the quarters until the departure time, or one day when no departure time is set.
+A quarter without a plan stops the charger: ZenMaster writes a charge power of 0. A charger that refuses 0 gets a pause switch (`pause_switch`, on is paused): ZenMaster then turns that switch on instead, and off again before the next planned quarter.
+
+The energy to charge is `(target % - current state of charge) x battery capacity`. A car without a state of charge sensor counts as empty: it is planned to the target and stops by itself when it is full. The target is the departure target (capped by the maximum state of charge) in Ready by, and the maximum state of charge in the other modes. The plan covers the quarters until the departure time, or one day when no departure time is set.
+
+### Which car is on the cable
+
+The plan only runs while the cable is connected. The charger tells that with its `connected_entity`; a car can tell it itself with `car_connected_entity`.
+
+- The charger says the cable is out: nothing is planned.
+- The charger says nothing (unknown or unavailable): a car that reports itself counts as connected.
+- Two EVs with the same charge power entity share one charger. Of the cars that report themselves the one with the lowest state of charge is on the cable; when none reports, the lowest of all. A car without a state of charge counts as empty.
+
+Only the car on the cable is planned and writes to the charger.
 
 The solar surplus per quarter is the solar forecast minus the planned house load on the three phases, never below zero.
 
 ### Maximum and Solar
 
-Quarters are filled in time order. Maximum asks for the full charger power, Solar for the solar surplus of that quarter (at most the charger power). In Solar the charger then follows the live surplus: every 30 seconds it gets its last power plus the mean surplus of those 30 seconds, between 4.2 kW and the charger's maximum.
+Quarters are filled in time order. Maximum asks for the full charger power, Solar for the solar surplus of that quarter (at most the charger power). In Solar the charger then follows the live surplus: every 30 seconds it gets its last power plus the mean surplus of those 30 seconds, between `min_power_kw` and the charger's maximum.
 
 ### Price and Ready by: ranking the quarters
 
@@ -111,6 +123,6 @@ The quarters are sorted by this price, cheapest first, and filled until the ener
 
 ### Phase room and minimum power
 
-Every quarter is capped by the phase room: the lowest headroom under the phase limit on the car's phase (times three for a car on all phases), as kWh per quarter. The wallbox cannot charge below 4.2 kW, so a quarter, or a remainder, below 4.2 kW is left out. The explanation marks whether a quarter was cut by a full phase or by the price.
+Every quarter is capped by the phase room: the lowest headroom under the phase limit on the car's phase (times three for a car on all phases), as kWh per quarter. The wallbox cannot charge below `min_power_kw` (default 4.2 kW), so a quarter, or a remainder, below it is left out. The explanation marks whether a quarter was cut by a full phase or by the price.
 
 **In the code:** `custom_components/zenmaster/solver/consumers/appliance.py`, `custom_components/zenmaster/solver/consumers/ev.py`, `custom_components/zenmaster/solver/solver.py`

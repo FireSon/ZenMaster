@@ -18,11 +18,13 @@ power = max(0, a[q] x DNI + C x DHI)
 
 Meters of panels that belong to a battery (not on the house's AC side) feed that battery in the plan; only the other meters count as free supply on the house. The global irradiance is kept separately as the solar gain of the house.
 
-When Open-Meteo cannot be reached (for example a 503), the plan keeps planning on the last forecast that came in, read at its own timestamps. Only until the first forecast after a start is there no solar in the plan.
+Open-Meteo is called at most once per quarter, also after a failed call. A plan update in between uses the last forecast. That forecast is kept over a restart, so a restart within the quarter plans on it without a new call.
+
+When Open-Meteo cannot be reached (for example a 503), the plan keeps planning on the last forecast that came in, read at its own timestamps. Only until the first forecast ever is there no solar in the plan.
 
 ### Calibration
 
-Once a day ZenMaster recalibrates `a` and `C` for every meter. The first calibration after a start runs before the first plan; later ones run in the background.
+Once a day ZenMaster recalibrates `a` and `C` for every meter. The first calibration after a start runs before the first plan; later ones run in the background. When the irradiance cannot be fetched, the calibration is tried again the next quarter, until it came in for that day.
 
 1. Irradiance: Open-Meteo's 15-minute DNI and DHI for the last 10 days.
 2. Power: the recorder's 5-minute mean statistics of the meter over the same 10 days, averaged per quarter and converted to kW from the meter's own unit.

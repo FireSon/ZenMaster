@@ -4,6 +4,8 @@ import asyncio
 import time
 import types
 
+import pytest
+
 import custom_components.zenmaster.anker.solarbank as solarbank_module
 from custom_components.zenmaster.anker.driver import AnkerDriver, product_code
 from custom_components.zenmaster.anker.solarbank import MODE, MODE_MASK, SETPOINT, THIRD_PARTY
@@ -131,9 +133,10 @@ def test_poll_fills_the_distribution_fields(monkeypatch) -> None:
     asyncio.run(scenario())
 
 
-def test_e5000_counts_its_pv_on_the_ac_side(monkeypatch) -> None:
+@pytest.mark.parametrize("sn", ["123DN7M4567890123", "123DMY64567890123"])
+def test_dc_coupled_models_count_their_pv_on_the_ac_side(monkeypatch, sn) -> None:
     async def scenario() -> None:
-        driver, d, fake = start(monkeypatch, "123DN7M4567890123")
+        driver, d, fake = start(monkeypatch, sn)
         fake.set(10008, -300, "int32")  # the pack charges 300 W while the array makes 1000 W: 700 W goes out on the AC side
         fake.set(10002, 1000, "int32")
         assert await wait_for(lambda: d.power_actual == 700)
@@ -153,17 +156,27 @@ def test_power_takes_third_party_control_and_writes_the_signed_setpoint(monkeypa
         assert await wait_for(lambda: d.state == DeviceState.CONFIRM)
         assert fake.writes == [(MODE, THIRD_PARTY), (SETPOINT, encode(800, "int32"))]
 
-        # a charge goes negative and is capped by the limit; under 100 W becomes 0
+        # the device is in the mode now: a charge goes negative, is capped by the limit, and the mode is not written again
         fake.writes.clear()
         d.power_since = 0.0
         d.power(-3000, DistributionMode.MANUAL)
-        assert await wait_for(lambda: len(fake.writes) == 2)
-        assert fake.writes[1] == (SETPOINT, encode(-1200, "int32"))
+        assert await wait_for(lambda: len(fake.writes) == 1)
+        assert fake.writes == [(SETPOINT, encode(-1200, "int32"))]
+
+        # under 100 W goes as it is
         fake.writes.clear()
         d.power_since = 0.0
         d.power(60, DistributionMode.MANUAL)
+        assert await wait_for(lambda: len(fake.writes) == 1)
+        assert fake.writes == [(SETPOINT, encode(60, "int32"))]
+
+        # a user who left the mode in the app: the next setpoint takes it back first
+        fake.holding[MODE] = 4
+        fake.writes.clear()
+        d.power_since = 0.0
+        d.power(0, DistributionMode.MANUAL)
         assert await wait_for(lambda: len(fake.writes) == 2)
-        assert fake.writes[1] == (SETPOINT, [0, 0])
+        assert fake.writes == [(MODE, THIRD_PARTY), (SETPOINT, [0, 0])]
         d.unload()
 
     asyncio.run(scenario())
@@ -186,7 +199,7 @@ def test_an_accepted_setpoint_is_not_repeated_while_the_power_lags(monkeypatch) 
         # after RESEND_S it goes once more, in case the device lost it
         monkeypatch.setattr(solarbank_module.AnkerSolarbank, "RESEND_S", 0.0)
         d.power(800, DistributionMode.MANUAL)
-        assert await wait_for(lambda: fake.writes == [(MODE, THIRD_PARTY), (SETPOINT, encode(800, "int32"))])
+        assert await wait_for(lambda: fake.writes == [(SETPOINT, encode(800, "int32"))])
         d.unload()
 
     asyncio.run(scenario())

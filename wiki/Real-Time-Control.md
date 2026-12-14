@@ -6,17 +6,21 @@ The [planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner) decides per
 
 With the optimize switch on, every solve sets the fleet mode from the plan for the current quarter:
 
-| Plan for this quarter | Mode |
-| --- | --- |
-| batteries charge, grid buy planned | Individual |
-| batteries charge, no grid buy | Smart charging |
-| batteries discharge, grid sell planned | Individual |
-| batteries discharge, no grid sell | Smart discharging |
-| nothing | Off (every battery held at 0 W) |
+| Plan for this quarter | Solar probe | Mode |
+| --- | --- | --- |
+| batteries charge, grid buy planned | | Individual |
+| batteries charge, no grid buy | | Smart charging |
+| batteries discharge, grid sell planned | | Individual |
+| batteries discharge, no grid sell | stored | Smart |
+| batteries discharge, no grid sell | sold | Smart discharging |
+| nothing | stored | Smart charging |
+| nothing | sold | Off (every battery held at 0 W) |
 
 With the switch `allow_export` off, a discharge with grid sell planned is Smart discharging too: the batteries follow the meter and never deliver to the grid.
 
-In **Individual** mode each battery gets its own planned AC setpoint for the quarter. In the smart modes the fleet follows the meter, limited to one direction. The plan also hands over its own ranking of the batteries (see below).
+In **Individual** mode each battery gets its own planned AC setpoint for the quarter. In the smart modes the fleet follows the meter: Smart charging and Smart discharging in one direction, Smart in both. The plan also hands over its own ranking of the batteries (see below).
+
+**The solar probe.** The forecast can miss the sun. To know what real surplus should do, the plan adds 0.01 kWh of extra sun to every quarter with daylight, and has to either store it in a battery or sell it. It stores it when a kWh in the battery is worth more later than selling it now. Then real surplus may charge the batteries, also in a quarter the plan discharges: Smart covers a shortage from the batteries and stores a surplus. When the plan sells the probe, a surplus goes to the grid as before.
 
 ## The fleet setpoint
 
@@ -25,6 +29,7 @@ On every P1 reading the demand is what the meter shows plus what the fleet deliv
 | Mode | Setpoint |
 | --- | --- |
 | Manual | the `manual_power` knob |
+| Smart | demand, both ways |
 | Smart discharging | demand, never below 0 |
 | Smart charging | demand, never above 0 |
 | Store solar | charging only, and only while the panels produce |

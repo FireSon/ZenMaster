@@ -91,12 +91,12 @@ export class ZmOverview extends LitElement {
     if (changed.has('config')) this._onePhase = String((Object.values(byKind(this.config, 'Distribution'))[0] as any)?.phases) === '1';
   }
 
-  // a step through the days: the live plan for today, the recorder for a day before it
+  // a step through the days: the live plan, one step back today as it went from midnight, then the days before it, all from the recorder
   private async _step(days: number | null) {
     await this._run(async () => {
-      const now = new Date(), cur = this._day ? new Date(this._day + 'T12:00') : now;
-      const to = days === null ? now : new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + days, 12);
-      if (to.toDateString() === now.toDateString() || to > now) { this._day = null; return; }
+      const now = new Date(), cur = this._day ? new Date(this._day + 'T12:00') : new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const to = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + (days ?? 0));
+      if (days === null || to > now) { this._day = null; return; }
       const iso = `${to.getFullYear()}-${String(to.getMonth() + 1).padStart(2, '0')}-${String(to.getDate()).padStart(2, '0')}`;
       this._dayD = chartData(await loadDay(iso, this.config));
       this._day = iso;

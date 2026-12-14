@@ -96,12 +96,16 @@
                 "charge_power_entity": "Ladeleistung einstellen",
                 "soc_entity": "Ladezustand",
                 "connected_entity": "Angeschlossen",
+                "car_connected_entity": "Auto meldet angeschlossen",
+                "pause_switch": "Pausenschalter",
                 "power_entity": "Leistungsmessung"
               },
               "data_description": {
                 "charge_power_entity": "Number-Entität, die die Ladeleistung der Wallbox setzt.",
-                "soc_entity": "Sensor mit dem Ladezustand des Autos in Prozent.",
+                "soc_entity": "Sensor mit dem Ladezustand des Autos in Prozent. Leer: Das Auto lädt, bis es voll ist.",
                 "connected_entity": "Binärsensor, der meldet, ob das Kabel angeschlossen ist.",
+                "car_connected_entity": "Binärsensor des Autos selbst, der meldet, dass es an diesem Ladegerät hängt. Bei mehreren Autos an einem Ladegerät bestimmt er, welches lädt; er zählt auch, wenn das Ladegerät sein Kabel nicht meldet.",
+                "pause_switch": "Schalter, der das Laden pausiert; ein bedeutet Pause. Leer bedeutet, dass das Ladegerät bei einer Ladeleistung von 0 stoppt.",
                 "power_entity": "Sensor mit der elektrischen Leistung oder dem Strom dieses Geräts. Ampere wird über die Phase in Watt umgerechnet."
               }
             }
@@ -123,12 +127,16 @@
                 "charge_power_entity": "Ladeleistung einstellen",
                 "soc_entity": "Ladezustand",
                 "connected_entity": "Angeschlossen",
+                "car_connected_entity": "Auto meldet angeschlossen",
+                "pause_switch": "Pausenschalter",
                 "power_entity": "Leistungsmessung"
               },
               "data_description": {
                 "charge_power_entity": "Number-Entität, die die Ladeleistung der Wallbox setzt.",
-                "soc_entity": "Sensor mit dem Ladezustand des Autos in Prozent.",
+                "soc_entity": "Sensor mit dem Ladezustand des Autos in Prozent. Leer: Das Auto lädt, bis es voll ist.",
                 "connected_entity": "Binärsensor, der meldet, ob das Kabel angeschlossen ist.",
+                "car_connected_entity": "Binärsensor des Autos selbst, der meldet, dass es an diesem Ladegerät hängt. Bei mehreren Autos an einem Ladegerät bestimmt er, welches lädt; er zählt auch, wenn das Ladegerät sein Kabel nicht meldet.",
+                "pause_switch": "Schalter, der das Laden pausiert; ein bedeutet Pause. Leer bedeutet, dass das Ladegerät bei einer Ladeleistung von 0 stoppt.",
                 "power_entity": "Sensor mit der elektrischen Leistung oder dem Strom dieses Geräts. Ampere wird über die Phase in Watt umgerechnet."
               }
             }
@@ -568,6 +576,9 @@
       "max_power_kw": {
         "name": "Maximale Ladeleistung"
       },
+      "min_power_kw": {
+        "name": "Minimale Ladeleistung"
+      },
       "t_min": {
         "name": "Untergrenze"
       },
@@ -741,7 +752,7 @@
       },
       "allow_control": {
         "name": "Steuerung erlauben",
-        "description": "ZenMaster darf dieses Gerät steuern; aus, meldet das Gerät nur und bleibt außerhalb der Flotte. Bei Deye und Marstek ist die Steuerung noch experimentell: noch nicht an echter Hardware bestätigt."
+        "description": "ZenMaster darf dieses Gerät steuern; aus, meldet das Gerät nur und bleibt außerhalb der Flotte. Bei Deye, Marstek und Victron ist die Steuerung noch experimentell: noch nicht an echter Hardware bestätigt."
       },
       "temp_entity": {
         "name": "Temperatursensor",
@@ -885,11 +896,19 @@
       },
       "soc_entity": {
         "name": "Ladezustand",
-        "description": "Sensor mit dem Ladezustand des Autos in Prozent."
+        "description": "Sensor mit dem Ladezustand des Autos in Prozent. Leer: Das Auto lädt, bis es voll ist."
       },
       "connected_entity": {
         "name": "Angeschlossen",
         "description": "Binärsensor, der meldet, ob das Kabel angeschlossen ist."
+      },
+      "car_connected_entity": {
+        "name": "Auto meldet angeschlossen",
+        "description": "Binärsensor des Autos selbst, der meldet, dass es an diesem Ladegerät hängt. Bei mehreren Autos an einem Ladegerät bestimmt er, welches lädt; er zählt auch, wenn das Ladegerät sein Kabel nicht meldet."
+      },
+      "pause_switch": {
+        "name": "Pausenschalter",
+        "description": "Schalter, der das Laden pausiert; ein bedeutet Pause. Leer bedeutet, dass das Ladegerät bei einer Ladeleistung von 0 stoppt."
       },
       "departure_time": {
         "name": "Abfahrtszeit",
@@ -918,6 +937,10 @@
       "max_power_kw": {
         "name": "Maximale Ladeleistung",
         "description": "Maximale Leistung der Wallbox in kW."
+      },
+      "min_power_kw": {
+        "name": "Minimale Ladeleistung",
+        "description": "Die Ladeleistung in kW, die das Ladegerät nicht unterschreiten kann."
       },
       "derate_entity": {
         "name": "Abregelung",
@@ -998,6 +1021,14 @@
       "mqtt_log": {
         "name": "MQTT-Protokoll",
         "description": "Schreibt jede rohe MQTT-Nachricht, Geheimnisse maskiert, in zenmaster_mqtt.jsonl im Konfigurationsordner von Home Assistant (20 MB pro Datei, 3 alte Dateien bleiben)"
+      },
+      "diagnostics": {
+        "name": "Diagnose",
+        "description": "Zeigt den Tab Diagnose im Panel, mit den Logzeilen von ZenMaster."
+      },
+      "log_level": {
+        "name": "Loglevel",
+        "description": "Was ZenMaster protokolliert. Default überlässt es Home Assistant (Warnungen und Fehler); info und debug protokollieren mehr, auch in die Logdatei von Home Assistant."
       }
     },
     "section": {
@@ -1285,6 +1316,9 @@
           "label": "Einstellungen",
           "subtitle": "System, Preis, Prognose und Flotte konfigurieren.",
           "title": "Einstellungen"
+        },
+        "diagnostics": {
+          "label": "Diagnose"
         }
       },
       "trend": {
@@ -1325,6 +1359,29 @@
         "unknown_product": "Unbekanntes Modell",
         "cannot_connect": "Keine Antwort unter dieser Adresse",
         "invalid_auth": "Benutzername oder Passwort falsch"
+      },
+      "log": {
+        "seg_writes": "Schreibvorgänge",
+        "seg_check": "Plan",
+        "check": "Plan gegenüber Wirklichkeit",
+        "check_hint": "um Mitternacht erwartet / gemessen (Differenz)",
+        "check_none": "Noch kein Tag mit einem Plan von Mitternacht.",
+        "day": "Tag",
+        "load": "Verbrauch",
+        "solar": "Solar",
+        "import": "Bezug",
+        "export": "Einspeisung",
+        "cost": "Kosten",
+        "writes": "Schreibvorgänge, letzte 24 Stunden",
+        "device": "Gerät",
+        "rejected": "Abgelehnt",
+        "failed": "Fehlgeschlagen",
+        "error": "Letzter Fehler",
+        "no_devices": "Keine Geräte.",
+        "events": "Ereignisse",
+        "lines": "Log",
+        "copy": "Kopieren",
+        "empty": "Noch keine Zeilen."
       }
     }
   }

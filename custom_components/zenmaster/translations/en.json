@@ -96,12 +96,16 @@
                 "charge_power_entity": "Charge power setting",
                 "soc_entity": "State of charge",
                 "connected_entity": "Connected",
+                "car_connected_entity": "Car reports connected",
+                "pause_switch": "Pause switch",
                 "power_entity": "Power measurement"
               },
               "data_description": {
                 "charge_power_entity": "Number entity that sets the charger's power.",
-                "soc_entity": "Sensor with the car's state of charge in percent.",
+                "soc_entity": "Sensor with the car's state of charge in percent. Empty: the car charges until it is full.",
                 "connected_entity": "Binary sensor that tells whether the cable is connected.",
+                "car_connected_entity": "Binary sensor of the car itself that tells it is on this charger. With more cars on one charger it decides which one charges; it also counts when the charger does not report its cable.",
+                "pause_switch": "Switch that pauses charging; on is paused. Empty means the charger stops on a charge power of 0.",
                 "power_entity": "Sensor with the electrical power or the current of this device. Amperes are converted to watts using the phase."
               }
             }
@@ -123,12 +127,16 @@
                 "charge_power_entity": "Charge power setting",
                 "soc_entity": "State of charge",
                 "connected_entity": "Connected",
+                "car_connected_entity": "Car reports connected",
+                "pause_switch": "Pause switch",
                 "power_entity": "Power measurement"
               },
               "data_description": {
                 "charge_power_entity": "Number entity that sets the charger's power.",
-                "soc_entity": "Sensor with the car's state of charge in percent.",
+                "soc_entity": "Sensor with the car's state of charge in percent. Empty: the car charges until it is full.",
                 "connected_entity": "Binary sensor that tells whether the cable is connected.",
+                "car_connected_entity": "Binary sensor of the car itself that tells it is on this charger. With more cars on one charger it decides which one charges; it also counts when the charger does not report its cable.",
+                "pause_switch": "Switch that pauses charging; on is paused. Empty means the charger stops on a charge power of 0.",
                 "power_entity": "Sensor with the electrical power or the current of this device. Amperes are converted to watts using the phase."
               }
             }
@@ -568,6 +576,9 @@
       "max_power_kw": {
         "name": "Maximum charge power"
       },
+      "min_power_kw": {
+        "name": "Minimum charge power"
+      },
       "t_min": {
         "name": "Lower bound"
       },
@@ -741,7 +752,7 @@
       },
       "allow_control": {
         "name": "Allow control",
-        "description": "ZenMaster may steer this device; off, the device only reports and stays out of the fleet. For Deye and Marstek this control is still experimental: not yet confirmed on real hardware."
+        "description": "ZenMaster may steer this device; off, the device only reports and stays out of the fleet. For Deye, Marstek and Victron this control is still experimental: not yet confirmed on real hardware."
       },
       "temp_entity": {
         "name": "Temperature sensor",
@@ -885,11 +896,19 @@
       },
       "soc_entity": {
         "name": "State of charge",
-        "description": "Sensor with the car's state of charge in percent."
+        "description": "Sensor with the car's state of charge in percent. Empty: the car charges until it is full."
       },
       "connected_entity": {
         "name": "Connected",
         "description": "Binary sensor that tells whether the cable is connected."
+      },
+      "car_connected_entity": {
+        "name": "Car reports connected",
+        "description": "Binary sensor of the car itself that tells it is on this charger. With more cars on one charger it decides which one charges; it also counts when the charger does not report its cable."
+      },
+      "pause_switch": {
+        "name": "Pause switch",
+        "description": "Switch that pauses charging; on is paused. Empty means the charger stops on a charge power of 0."
       },
       "departure_time": {
         "name": "Departure time",
@@ -918,6 +937,10 @@
       "max_power_kw": {
         "name": "Maximum charge power",
         "description": "Maximum power of the charger in kW."
+      },
+      "min_power_kw": {
+        "name": "Minimum charge power",
+        "description": "The charge power in kW the charger cannot go below."
       },
       "derate_entity": {
         "name": "Curtailment",
@@ -998,6 +1021,14 @@
       "mqtt_log": {
         "name": "MQTT log",
         "description": "Writes every raw MQTT message, secrets masked, to zenmaster_mqtt.jsonl in the Home Assistant config folder (20 MB per file, 3 old files kept)"
+      },
+      "diagnostics": {
+        "name": "Diagnostics",
+        "description": "Shows the Diagnostics tab in the panel, with the log lines of ZenMaster."
+      },
+      "log_level": {
+        "name": "Log level",
+        "description": "What ZenMaster logs. Default leaves it to Home Assistant (warnings and errors); info and debug log more, also to the Home Assistant log file."
       }
     },
     "section": {
@@ -1285,6 +1316,9 @@
           "label": "Settings",
           "subtitle": "Configure system, price, forecast and fleet.",
           "title": "Settings"
+        },
+        "diagnostics": {
+          "label": "Diagnostics"
         }
       },
       "trend": {
@@ -1400,6 +1434,29 @@
         "title": "Why this plan",
         "why_charge": "power {price}, after loss {bound} ≤ {value} value in the battery",
         "why_discharge": "power {price} − wear = {bound} ≥ {value} value in the battery"
+      },
+      "log": {
+        "seg_writes": "Writes",
+        "seg_check": "Plan",
+        "check": "Plan against reality",
+        "check_hint": "expected at midnight / measured (difference)",
+        "check_none": "No day with a plan from midnight yet.",
+        "day": "Day",
+        "load": "House use",
+        "solar": "Solar",
+        "import": "Import",
+        "export": "Export",
+        "cost": "Cost",
+        "writes": "Writes, last 24 hours",
+        "device": "Device",
+        "rejected": "Rejected",
+        "failed": "Failed",
+        "error": "Last error",
+        "no_devices": "No devices.",
+        "events": "Events",
+        "lines": "Log",
+        "copy": "Copy",
+        "empty": "No lines yet."
       }
     }
   }

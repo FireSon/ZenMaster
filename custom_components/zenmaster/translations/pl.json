@@ -96,12 +96,16 @@
                 "charge_power_entity": "Ustawienie mocy ładowania",
                 "soc_entity": "Stan naładowania",
                 "connected_entity": "Podłączony",
+                "car_connected_entity": "Samochód zgłasza podłączenie",
+                "pause_switch": "Przełącznik pauzy",
                 "power_entity": "Pomiar mocy"
               },
               "data_description": {
                 "charge_power_entity": "Encja number ustawiająca moc ładowarki.",
-                "soc_entity": "Czujnik ze stanem naładowania auta w procentach.",
+                "soc_entity": "Czujnik ze stanem naładowania auta w procentach. Puste: samochód ładuje się do pełna.",
                 "connected_entity": "Czujnik binarny informujący, czy kabel jest podłączony.",
+                "car_connected_entity": "Czujnik binarny samego samochodu informujący, że jest podłączony do tej ładowarki. Przy kilku samochodach na jednej ładowarce decyduje, który się ładuje; liczy się też, gdy ładowarka nie zgłasza kabla.",
+                "pause_switch": "Przełącznik wstrzymujący ładowanie; włączony oznacza pauzę. Puste oznacza, że ładowarka zatrzymuje się przy mocy ładowania 0.",
                 "power_entity": "Czujnik z mocą elektryczną lub prądem tego urządzenia. Ampery są przeliczane na waty na podstawie fazy."
               }
             }
@@ -123,12 +127,16 @@
                 "charge_power_entity": "Ustawienie mocy ładowania",
                 "soc_entity": "Stan naładowania",
                 "connected_entity": "Podłączony",
+                "car_connected_entity": "Samochód zgłasza podłączenie",
+                "pause_switch": "Przełącznik pauzy",
                 "power_entity": "Pomiar mocy"
               },
               "data_description": {
                 "charge_power_entity": "Encja number ustawiająca moc ładowarki.",
-                "soc_entity": "Czujnik ze stanem naładowania auta w procentach.",
+                "soc_entity": "Czujnik ze stanem naładowania auta w procentach. Puste: samochód ładuje się do pełna.",
                 "connected_entity": "Czujnik binarny informujący, czy kabel jest podłączony.",
+                "car_connected_entity": "Czujnik binarny samego samochodu informujący, że jest podłączony do tej ładowarki. Przy kilku samochodach na jednej ładowarce decyduje, który się ładuje; liczy się też, gdy ładowarka nie zgłasza kabla.",
+                "pause_switch": "Przełącznik wstrzymujący ładowanie; włączony oznacza pauzę. Puste oznacza, że ładowarka zatrzymuje się przy mocy ładowania 0.",
                 "power_entity": "Czujnik z mocą elektryczną lub prądem tego urządzenia. Ampery są przeliczane na waty na podstawie fazy."
               }
             }
@@ -568,6 +576,9 @@
       "max_power_kw": {
         "name": "Maksymalna moc ładowania"
       },
+      "min_power_kw": {
+        "name": "Minimalna moc ładowania"
+      },
       "t_min": {
         "name": "Dolna granica"
       },
@@ -741,7 +752,7 @@
       },
       "allow_control": {
         "name": "Zezwól na sterowanie",
-        "description": "ZenMaster może sterować tym urządzeniem; wyłączone, urządzenie tylko raportuje i pozostaje poza flotą. W przypadku Deye i Marstek sterowanie jest nadal eksperymentalne: jeszcze niepotwierdzone na prawdziwym sprzęcie."
+        "description": "ZenMaster może sterować tym urządzeniem; wyłączone, urządzenie tylko raportuje i pozostaje poza flotą. W przypadku Deye, Marstek i Victron sterowanie jest nadal eksperymentalne: jeszcze niepotwierdzone na prawdziwym sprzęcie."
       },
       "temp_entity": {
         "name": "Czujnik temperatury",
@@ -885,11 +896,19 @@
       },
       "soc_entity": {
         "name": "Stan naładowania",
-        "description": "Czujnik ze stanem naładowania auta w procentach."
+        "description": "Czujnik ze stanem naładowania auta w procentach. Puste: samochód ładuje się do pełna."
       },
       "connected_entity": {
         "name": "Podłączony",
         "description": "Czujnik binarny informujący, czy kabel jest podłączony."
+      },
+      "car_connected_entity": {
+        "name": "Samochód zgłasza podłączenie",
+        "description": "Czujnik binarny samego samochodu informujący, że jest podłączony do tej ładowarki. Przy kilku samochodach na jednej ładowarce decyduje, który się ładuje; liczy się też, gdy ładowarka nie zgłasza kabla."
+      },
+      "pause_switch": {
+        "name": "Przełącznik pauzy",
+        "description": "Przełącznik wstrzymujący ładowanie; włączony oznacza pauzę. Puste oznacza, że ładowarka zatrzymuje się przy mocy ładowania 0."
       },
       "departure_time": {
         "name": "Godzina wyjazdu",
@@ -918,6 +937,10 @@
       "max_power_kw": {
         "name": "Maksymalna moc ładowania",
         "description": "Maksymalna moc ładowarki w kW."
+      },
+      "min_power_kw": {
+        "name": "Minimalna moc ładowania",
+        "description": "Moc ładowania w kW, poniżej której ładowarka nie może zejść."
       },
       "derate_entity": {
         "name": "Ograniczenie",
@@ -998,6 +1021,14 @@
       "mqtt_log": {
         "name": "Dziennik MQTT",
         "description": "Zapisuje każdą surową wiadomość MQTT, z zamaskowanymi sekretami, do zenmaster_mqtt.jsonl w folderze konfiguracji Home Assistant (20 MB na plik, zachowywane 3 stare pliki)"
+      },
+      "diagnostics": {
+        "name": "Diagnostyka",
+        "description": "Pokazuje kartę Diagnostyka w panelu, z wierszami dziennika ZenMaster."
+      },
+      "log_level": {
+        "name": "Poziom logowania",
+        "description": "Co ZenMaster zapisuje w dzienniku. Default zostawia to Home Assistant (ostrzeżenia i błędy); info i debug zapisują więcej, także do pliku dziennika Home Assistant."
       }
     },
     "section": {
@@ -1285,6 +1316,9 @@
           "label": "Ustawienia",
           "subtitle": "Konfiguracja systemu, ceny, prognozy i floty.",
           "title": "Ustawienia"
+        },
+        "diagnostics": {
+          "label": "Diagnostyka"
         }
       },
       "trend": {
@@ -1325,6 +1359,29 @@
         "unknown_product": "Nieznany model",
         "cannot_connect": "Brak odpowiedzi pod tym adresem",
         "invalid_auth": "Nieprawidłowa nazwa użytkownika lub hasło"
+      },
+      "log": {
+        "seg_writes": "Zapisy",
+        "seg_check": "Plan",
+        "check": "Plan a rzeczywistość",
+        "check_hint": "oczekiwane o północy / zmierzone (różnica)",
+        "check_none": "Brak dnia z planem z północy.",
+        "day": "Dzień",
+        "load": "Zużycie",
+        "solar": "Słońce",
+        "import": "Pobór",
+        "export": "Oddawanie",
+        "cost": "Koszt",
+        "writes": "Zapisy, ostatnie 24 godziny",
+        "device": "Urządzenie",
+        "rejected": "Odrzucone",
+        "failed": "Nieudane",
+        "error": "Ostatni błąd",
+        "no_devices": "Brak urządzeń.",
+        "events": "Zdarzenia",
+        "lines": "Dziennik",
+        "copy": "Kopiuj",
+        "empty": "Brak wierszy."
       }
     }
   }

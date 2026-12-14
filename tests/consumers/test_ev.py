@@ -21,16 +21,17 @@ class _Done:
 
 
 class _Hass:
-    # the cable state and the charger number's unit, and every set_value written to the charger
+    # the cable state, the charger number's unit and a pause switch that is on; every set_value written to the charger, and every switching
     def __init__(self, plugged: bool, unit: str = "A") -> None:
         self.written: list[float] = []
         entities = {"binary_sensor.plug": SimpleNamespace(state="on" if plugged else "off", attributes={}),
-                    "number.charge_current": SimpleNamespace(state="0", attributes={"unit_of_measurement": unit})}
-        self.states = SimpleNamespace(get=entities.get)
+                    "number.charge_current": SimpleNamespace(state="0", attributes={"unit_of_measurement": unit}),
+                    "switch.pause": SimpleNamespace(state="on", attributes={})}
+        self.entities, self.states = entities, SimpleNamespace(get=entities.get)
         self.services = self
 
     def async_call(self, domain: str, service: str, data: dict, blocking: bool = False) -> _Done:
-        self.written.append(data["value"])
+        self.written.append(data.get("value", service))
         return _Done()
 
     def async_create_task(self, _awaitable) -> None:
@@ -48,10 +49,10 @@ def _lp(solar: float = 0.0, buy: float = 0.30, sell: float = 0.05) -> LpSolver:
     return lp
 
 
-def _ev(lp: LpSolver, mode: ChargeMode, soc: float = 0.5, target: float = 80.0, plugged: bool = True, unit: str = "A") -> ElectricVehicle:
+def _ev(lp: LpSolver, mode: ChargeMode, soc: float = 0.5, target: float = 80.0, plugged: bool = True, unit: str = "A", name: str = "ev") -> ElectricVehicle:
     # a 60 kWh car on an 11 kW three-phase charger, configured the way the coordinator does it
     ev = ElectricVehicle()
-    ev.id, ev.capacity_kwh, ev.max_power_kw, ev.ev_max_soc, ev.charge_compensation_eur_kwh = "ev", 60.0, 11.0, target, 0.20
+    ev.id, ev.capacity_kwh, ev.max_power_kw, ev.ev_max_soc, ev.charge_compensation_eur_kwh = name, 60.0, 11.0, target, 0.20
     ev.departure_time, ev.connected_entity, ev.charge_power_entity = "08:00", "binary_sensor.plug", "number.charge_current"
     ev.ev_charge_mode, ev.hass, ev.entities = mode, _Hass(plugged, unit), {}
     lp.hass = ev.hass
@@ -82,6 +83,58 @@ def test_a_remainder_under_the_charger_minimum_is_left_out() -> None:
     plan = _plan(ev, lp)
     assert plan[:2] == pytest.approx([11.0, 11.0])
     assert not plan[2:].any()
+
+
+def test_a_lower_charger_minimum_takes_the_remainder() -> None:
+    lp = _lp()
+    ev = _ev(lp, ChargeMode.maximum, target=60.0)  # 6 kWh to go: two full quarters and 0.5 kWh
+    ev.min_power_kw = 1.4
+    assert _plan(ev, lp)[:3] == pytest.approx([11.0, 11.0, 2.0])
+
+
+@pytest.mark.parametrize(("soc", "written"), [(0.8, ["turn_on"]), (0.5, ["turn_off", round(11000 / _AMPERE_W, 2)])])
+def test_a_pause_switch_stops_the_charger_instead_of_a_power_of_zero(soc: float, written: list) -> None:
+    lp = _lp()
+    ev = _ev(lp, ChargeMode.maximum, soc=soc)  # at its target there is nothing to charge
+    ev.pause_switch = "switch.pause"
+    _plan(ev, lp)
+    assert ev.hass.written == written
+
+
+def _cars(lp: LpSolver, charger: str, told: tuple[bool, bool], socs: tuple[float, float] = (0.5, 0.3)) -> list[ElectricVehicle]:
+    # two cars on one charger and one HA: what the charger says, which car reports itself, and one quarter run for both
+    cars = [_ev(lp, ChargeMode.maximum, soc=soc, name=f"car{i}") for i, soc in enumerate(socs)]
+    lp.globals["consumers"], hass = cars, lp.hass
+    hass.entities["binary_sensor.plug"].state = charger
+    for i, car in enumerate(cars):
+        car.hass, car.car_connected_entity = hass, f"binary_sensor.car{i}"
+        hass.entities[car.car_connected_entity] = SimpleNamespace(state="on" if told[i] else "off", attributes={})
+    for step in ("entry_prerun", "entry_apply"):
+        for car in cars:
+            asyncio.run(getattr(car, step)(lp, *([_NOW] if step == "entry_prerun" else [])))
+    return cars
+
+
+@pytest.mark.parametrize(("charger", "told", "on_cable"), [
+    ("on", (False, False), (False, True)),  # nobody reports: the emptiest car
+    ("on", (True, False), (True, False)),  # the car that reports
+    ("on", (True, True), (False, True)),  # both report: the emptiest of them
+    ("unknown", (True, False), (True, False)),  # a charger that says nothing leaves it to the car
+    ("unknown", (False, False), (False, False)),
+    ("off", (True, False), (False, False)),  # the charger says the cable is out
+])
+def test_of_two_cars_on_one_charger_one_is_on_the_cable(charger: str, told: tuple[bool, bool], on_cable: tuple[bool, bool]) -> None:
+    assert tuple(car.connected for car in _cars(_lp(), charger, told)) == on_cable
+
+
+def test_a_car_without_a_state_of_charge_counts_as_empty() -> None:
+    assert tuple(car.connected for car in _cars(_lp(), "on", (False, False), socs=(0.0, 0.3))) == (True, False)
+
+
+def test_the_car_off_the_cable_leaves_the_shared_charger_alone() -> None:
+    lp = _lp()
+    _cars(lp, "on", (True, False))
+    assert lp.hass.written == [round(11000 / _AMPERE_W, 2)]
 
 
 def test_ready_by_reaches_its_own_target_whatever_the_price() -> None:
