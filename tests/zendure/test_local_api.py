@@ -207,6 +207,10 @@ async def test_energy_report_time_sync_and_firmware_report() -> None:
         driver._on_device_message(client, ConnectionType.LOCAL, "/65174u/Cd3wbW9V/properties/energy", "65174u", "Cd3wbW9V", "properties/energy", {"properties": {"chargePower": 0, "outputPower": 300, "minSoc": 100}})
         assert device.home_output == 300 and device.power_actual == 300 and device.mqtt is client
 
+        # the answer to a read by name sets them the same way; the echo of getAll makes no entity
+        driver._on_device_message(client, ConnectionType.LOCAL, "/65174u/Cd3wbW9V/properties/read/reply", "65174u", "Cd3wbW9V", "properties/read/reply", {"properties": {"outputHomePower": 450, "gridInputPower": 0, "getAll": 1}})
+        assert device.power_actual == 450 and device.entities["getAll"] is None
+
         # the time request is answered, and the log upload is switched off with it
         driver._on_device_message(client, ConnectionType.LOCAL, "/65174u/Cd3wbW9V/time-sync", "65174u", "Cd3wbW9V", "time-sync", {"messageId": 1})
         assert [t for t, _ in client.sent] == ["iot/65174u/Cd3wbW9V/time-sync/reply", "iot/65174u/Cd3wbW9V/dev/debug"]
