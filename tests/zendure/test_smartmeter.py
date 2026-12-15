@@ -8,6 +8,7 @@ import pytest
 
 from conftest import fake_hass
 from custom_components.zenmaster.distribution import Distribution
+from custom_components.zenmaster.zendure.device import ZendureDevice
 from custom_components.zenmaster.sensor import HaSensor
 from custom_components.zenmaster.zendure.device import ConnectionType
 from custom_components.zenmaster.zendure.driver import ZendureDriver
@@ -150,6 +151,7 @@ def test_a_known_meter_follows_its_address_on_its_second_serial() -> None:
     hass = fake_hass()
     driver = ZendureDriver(hass, "entry", [], Distribution(hass, "entry"))
     meter = SimpleNamespace(sn="ZNB1NBN9N421761", reader_sn="ZEE1NBN9N422222", device_key="A0r9v5UC", ip="192.168.1.108", connection=ConnectionType.OFFLINE, config_changed=lambda: None)
+    meter.title, meter.set_ip = "meter", lambda ip: ZendureDevice.set_ip(meter, ip)  # the real rule on the stand-in
     driver.devices[meter.sn] = meter
     found: list[dict] = []
     driver.on_discovered = found.append
