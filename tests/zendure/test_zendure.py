@@ -607,6 +607,45 @@ def test_a_new_address_is_an_event(caplog) -> None:
     assert d.ip == "192.168.2.80"
 
 
+def test_the_watch_logs_an_offline_device_the_first_hour_every_quarter_and_then_every_hour(caplog) -> None:
+    # the quarter tick calls watch: an offline device is logged with its rounds, the line its loop waits on and its address
+    async def scenario() -> list[int]:
+        d = make_device()
+        d.ip = "1.2.3.4"
+        assert await wait_for(lambda: d.rounds > 0)  # the real loop counts its rounds
+        d.set_state(DeviceState.OFFLINE)
+        logged = []
+        for quarter in range(13):
+            d.state_since, d.rounds, before = time.time() - quarter * 900 - 1, 3, sum("rounds" in r.getMessage() for r in caplog.records)
+            d.watch()
+            logged += [quarter] * (sum("rounds" in r.getMessage() for r in caplog.records) - before)
+        assert d.rounds == 0
+        d.unload()
+        return logged
+
+    with caplog.at_level(logging.INFO, logger="custom_components.zenmaster.event"):
+        assert asyncio.run(scenario()) == [0, 1, 2, 3, 4, 8, 12]
+    first = next(m for r in caplog.records if "rounds" in (m := r.getMessage()))
+    line = int(first.split("loop at ")[1].split(",")[0])  # a line of device_loop, not "ended"
+    assert first == f"SF2400_D9 offline: 3 rounds, loop at {line}, ip 1.2.3.4"
+
+
+def test_the_watch_logs_a_loop_without_a_round_and_keeps_quiet_about_a_running_one(caplog) -> None:
+    async def scenario() -> None:
+        d = make_device()
+        d.unload()
+        await asyncio.sleep(0)  # the cancelled loop has ended
+        d.set_state(DeviceState.ACTIVE)
+        d.rounds = 5
+        d.watch()
+        assert caplog.records == []
+        d.watch()
+        assert [r.getMessage() for r in caplog.records] == ["SF2400_D9 active: 0 rounds, loop at ended, ip None"]
+
+    with caplog.at_level(logging.INFO, logger="custom_components.zenmaster.event"):
+        asyncio.run(scenario())
+
+
 def make_broker_device(esp: int) -> ZendureSolarFlow:
     # a device with a driver that runs its own broker, so _to_own_broker has something to point at
     hass = fake_hass()
