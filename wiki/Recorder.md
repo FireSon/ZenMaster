@@ -30,6 +30,7 @@ The recorder offers several kinds of data, and ZenMaster uses the coarsest one t
 | Appliance cycle profile | 5-minute `mean`, three to a quarter | 10 days | weekly, first at start |
 | Battery wear and round-trip efficiency (RTE) | hourly `mean` and `change` | 7 days | daily, first at start |
 | Phase detection | raw states, filtered in SQL | 10 days | daily, first at start, and on the button |
+| Battery tail of a charge to full | raw states of the state of charge (SoC) and the AC input | 10 days | at start, and after a day in which the battery got full |
 | Zendure last full day | daily `max` of the state of charge (SoC) | 30 days | once, when the device starts |
 | Panel History tab | daily `sum`, `state`, `mean`; hourly `mean` of today's savings | 30 calendar days | when the tab is opened |
 | Panel past day | 5-minute `mean`, hourly as fallback | 1 day | when a past day is opened |

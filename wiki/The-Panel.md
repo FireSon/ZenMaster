@@ -29,7 +29,7 @@ The chart shows the plan for the coming 48 hours per quarter:
 
 ### Earlier days
 
-With the arrows above the controls you step back through earlier days. The chart and the lanes then show what really happened that day, per quarter, from the Home Assistant recorder: solar, export, house load, consumers, grid import, the prices, the SoC of the fleet and every battery and consumer on its own, with the outside temperature from Open-Meteo. **Today** brings back the live plan.
+With the arrows above the controls you step back through earlier days. The first step back is today as it went, from midnight until now; the steps after it are the days before. The chart and the lanes then show what really happened that day, per quarter, from the Home Assistant recorder: solar, export, house load, consumers, grid import, the prices, the SoC of the fleet and every battery and consumer on its own, with the outside temperature from Open-Meteo. **Today** brings back the live plan.
 
 > [!NOTE]
 > The recorder keeps 5-minute values for about ten days; older days show hourly values. See [Recorder](https://github.com/FireSon/ZenMaster/wiki/Recorder).
@@ -69,7 +69,7 @@ The panel and the settings are available in Dutch, English, German, French and P
 
 The **Diagnostics** tab is hidden until you turn on *Diagnostics* on the ZenMaster card of the Settings tab. A selector at the top right switches between four parts: events, writes, plan and log. The log holds the last 2000 log lines of ZenMaster, newest first, with a button that copies them for an issue.
 
-The **events** are: the solver ran, the mode was set by you or by the solver, a Zendure battery went offline or came back, was found or moved to the own broker, and the MQTT connection opened or closed. Events are always kept, whatever the log level.
+The **events** are: the solver ran, the mode was set by you or by the solver, a Zendure battery went offline or came back, was found or moved to the own broker, the MQTT connection opened or closed, and the tail of a battery's charge to full was learned. Events are always kept, whatever the log level.
 
 **Writes** is a table of the last 24 hours per Zendure device: the commands sent over zenSDK, how many the device rejected, the failed zenSDK rounds, the commands sent over MQTT and over Bluetooth, and the last error. MQTT and Bluetooth have no answer, so there only what was sent is counted. The counts start again after a restart of Home Assistant.
 
