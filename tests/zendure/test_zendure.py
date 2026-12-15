@@ -498,7 +498,7 @@ def test_the_individual_setpoint_set_in_ha_stays_out_of_the_device() -> None:
     asyncio.run(scenario())
 
 
-def test_a_silent_streaming_device_goes_offline_within_a_minute(monkeypatch) -> None:
+def test_a_silent_streaming_device_goes_offline_within_three_minutes(monkeypatch) -> None:
     # Wi-Fi gone, BLE still connects but reports nothing: offline after STREAM_TIMEOUT; a quiet broker device keeps OFFLINE_TIMEOUT for its bursts
     async def scenario() -> None:
         async def ble_up(self) -> bool:
@@ -509,7 +509,7 @@ def test_a_silent_streaming_device_goes_offline_within_a_minute(monkeypatch) -> 
         for d, connection in ((ble, ConnectionType.BLE), (broker, ConnectionType.LOCAL)):
             d.connection = connection
             d.set_state(DeviceState.ACTIVE)
-            d._msg_update = time.time() - 61
+            d._msg_update = time.time() - 181
         assert await wait_for(lambda: ble.state == DeviceState.OFFLINE, timeout=3.0)
         assert ble.power_actual == 0
         assert broker.state == DeviceState.ACTIVE
@@ -556,13 +556,55 @@ def test_a_device_that_only_answers_empty_goes_offline(monkeypatch) -> None:
         d.ip, d.ble_name = "1.2.3.4", None
         d.connection = ConnectionType.ZENSDK
         d.set_state(DeviceState.ACTIVE)
-        d._msg_update = time.time() - 57  # a poll comes before the timeout, the next round is past it
+        d._msg_update = time.time() - 177  # a poll comes before the timeout, the next round is past it
         assert await wait_for(lambda: d.state == DeviceState.OFFLINE, timeout=6.0)
         await asyncio.sleep(0.2)  # the recovery of the same round has answered
         assert d.connection == ConnectionType.OFFLINE and d.power_actual == 0
         d.unload()
 
     asyncio.run(scenario())
+
+
+def test_a_device_goes_offline_after_five_failed_rounds_with_a_pause_between_them(monkeypatch, caplog) -> None:
+    # the local API does not answer: four rounds each end in a pause that gives the device time to recover, the fifth takes it offline
+    async def scenario() -> None:
+        class Dead:
+            def get(self, url: str, headers=None, timeout=None):
+                raise OSError("no route")
+
+        pauses = []
+
+        async def pause(seconds: float) -> None:
+            pauses.append(seconds)
+
+        monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: Dead())
+        monkeypatch.setattr(zendure_module.asyncio, "sleep", pause)
+        d = make_device()
+        d.unload()  # the rounds are driven by hand
+        d.ip, d.connection = "1.2.3.4", ConnectionType.ZENSDK
+        for _ in range(4):
+            await d.cmd_zensdk(None)
+        assert d.connection == ConnectionType.ZENSDK and pauses == [zendure_module.RETRY_S] * 4
+        await d.cmd_zensdk(None)
+        assert d.connection == ConnectionType.OFFLINE and len(pauses) == 4
+
+    asyncio.run(scenario())
+
+
+def test_a_new_address_is_an_event(caplog) -> None:
+    # the address a device is reached on changed: that shows on the Diagnostics tab; the same address again does not
+    async def scenario() -> ZendureSolarFlow:
+        d = make_device()
+        d.unload()
+        d.config_changed = lambda: None
+        for ip in ("192.168.2.24", "192.168.2.24", "192.168.2.80"):
+            d.set_ip(ip)
+        return d
+
+    with caplog.at_level(logging.INFO):
+        d = asyncio.run(scenario())
+    assert [r.getMessage() for r in caplog.records if "address" in r.getMessage()] == ["SF2400_D9 address: none -> 192.168.2.24", "SF2400_D9 address: 192.168.2.24 -> 192.168.2.80"]
+    assert d.ip == "192.168.2.80"
 
 
 def make_broker_device(esp: int) -> ZendureSolarFlow:

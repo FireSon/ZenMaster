@@ -41,8 +41,9 @@ _LOGGER = logging.getLogger(__name__)
 HTTP_HEADER = {"content-type": "application/json; charset=UTF-8"}
 HTTP_TIMEOUT = ClientTimeout(total=1)
 OFFLINE_TIMEOUT = 2400.0  # some devices report in bursts with more than a minute of silence in between
-STREAM_TIMEOUT = 60.0  # zenSDK is polled every 2 s and BLE pushes continuously: this long without a report is a lost device, not a burst
-OFFLINE_POLLS = 3  # failed zenSDK rounds in a row before the device counts as offline
+STREAM_TIMEOUT = 180.0  # zenSDK is polled every 2 s and BLE pushes continuously: this long without a report is a lost device, not a burst
+OFFLINE_POLLS = 5  # failed zenSDK rounds in a row before the device counts as offline
+RETRY_S = 30  # s between two of those rounds, so the device gets time to recover
 CALIBRATE_DAYS = 30  # days without 100 % from which the device is charged on to 100 % above CALIBRATE_SOC
 CALIBRATE_FROM = 23  # days without 100 % after which it counts: 1 on day 24, up to 7 from day CALIBRATE_DAYS on
 CALIBRATE_SOC = 80  # % above which a device on its last day leaves the fleet and charges on to 100 %
@@ -418,8 +419,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                 if self.on_invalidate:
                     self.on_invalidate()
         if not self.ip and (ip := payload.get("ip")):
-            self.ip = ip
-            self.config_changed()
+            self.set_ip(ip)
 
     async def device_loop(self) -> None:
         timeout = 2
@@ -469,7 +469,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                         if self.connection == ConnectionType.OFFLINE and self.state > DeviceState.EXTERNAL:
                             self.power_actual = 0
                             self.set_state(DeviceState.OFFLINE)
-                        timeout = 2 if self.connection != ConnectionType.OFFLINE else min(300, 2 * timeout)
+                        timeout = 2 if self.connection != ConnectionType.OFFLINE else min(180, 2 * timeout)
                     case ConnectionType.ZENSDK:
                         timeout = 2
                         await self.cmd_zensdk(value)
@@ -525,6 +525,8 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                 if self._silent >= OFFLINE_POLLS:
                     self._silent = 0
                     self._connected(ConnectionType.OFFLINE)
+                else:
+                    await asyncio.sleep(RETRY_S)
 
     def _connected(self, kind: ConnectionType) -> None:
         # the connection a round ended on; a change is an event

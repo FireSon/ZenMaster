@@ -376,8 +376,7 @@ class ZendureDriver(Driver):
         # a known device follows its address on either serial, also when its local API does not answer; a working address stays, a device on LAN and Wi-Fi announces both
         if host is not None and (d := self.device_by_serial(host["sn"])) is not None:
             if d.connection != ConnectionType.ZENSDK:
-                d.ip = ip
-                d.config_changed()  # a no-op for the subentry when nothing changed
+                d.set_ip(ip)
             return
         if not (find := await self.probe(self.hass, ip)) or not (find["sn"] or find["device_id"]):
             if host is None:
@@ -393,8 +392,7 @@ class ZendureDriver(Driver):
             if d.sn == find["sn"] or (find["device_id"] and d.device_key == find["device_id"]):
                 if (reader := find.get("reader_sn")) and getattr(d, "reader_sn", "") != reader:
                     d.reader_sn = reader
-                d.ip = ip
-                d.config_changed()  # a no-op for the subentry when nothing changed
+                d.set_ip(ip)
                 return
         self._ips[find["sn"] or find["device_id"]] = ip
         # an address without a product key: the cloud brings its reports only on a topic that names the address
@@ -528,8 +526,7 @@ class ZendureDriver(Driver):
                     d.connection = userdata
                 # a device without an address is bound to the one it connected from on the own broker
                 if isinstance(client, Connection) and not d.ip:
-                    d.ip = client.ip
-                    d.config_changed()
+                    d.set_ip(client.ip)
 
                 match topic:
                     case "properties/report" | "properties/read/reply":

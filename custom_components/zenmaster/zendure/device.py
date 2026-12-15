@@ -21,7 +21,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 
 from ..const import DOMAIN
-from ..log import Counts
+from ..log import EVENT, Counts
 from ..sensor import HaSensor
 
 if TYPE_CHECKING:
@@ -127,6 +127,13 @@ class ZendureDevice:
         # the module versions the device runs; only zenSDK 3 lists its own ESP32 module
         self.modules = {str(m["module"]): int(m["version"]) for m in payload.get("modules") or [] if isinstance(m, dict) and "module" in m and "version" in m}
         self.esp_version = self.modules.get("ESP32", 0)
+
+    def set_ip(self, ip: str) -> None:
+        # the address the device is reached on; a new one is an event, and it is saved
+        if ip != self.ip:
+            EVENT.info("%s address: %s -> %s", self.title, self.ip or "none", ip)
+        self.ip = ip
+        self.config_changed()  # a no-op for the subentry when nothing changed
 
     def _ble_close(self) -> None:
         # the BLE link closed and forgotten, so the device's connection slot is free for the next attempt or another client
