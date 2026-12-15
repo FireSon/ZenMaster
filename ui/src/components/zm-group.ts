@@ -176,7 +176,6 @@ export class ZmGroup extends LitElement {
       .fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; align-items: start; }
       .fgrid.one { grid-template-columns: minmax(0, 1fr); }
       .field { display: flex; align-items: center; gap: 8px; min-width: 0; background: var(--zm-card-2); border-radius: 9px; padding: 2px 10px; box-sizing: border-box; }
-      .field .hint { display: block; white-space: normal; font-size: var(--zm-fs-s); font-weight: 400; color: var(--zm-text-faint); line-height: 1.3; margin-top: 2px; max-width: 240px; }
       .field.pick { grid-column: 1 / -1; }
       .field .id { flex: 0 0 33%; min-width: 0; font-family: var(--zm-font-body); font-size: var(--zm-fs-s); font-weight: 700; color: var(--zm-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .ctl { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; }
@@ -301,7 +300,7 @@ export class ZmGroup extends LitElement {
     const live = this._live(f);
     const name = t(`field.${f.id}.name`, f.id);
     const hint = t(`field.${f.id}.description`, '');
-    return html`<div class="field ${this._usesPicker(f) ? 'pick' : ''}"><span class="id" title=${hint || f.id}>${name}${hint && this._editing ? html`<span class="hint">${hint}</span>` : nothing}</span><span class="ctl">${live ? this._liveControl(f, live.eid, live.st) : this._editing ? this._control(f) : this._display(f, this._value(f))}</span></div>`;
+    return html`<div class="field ${this._usesPicker(f) ? 'pick' : ''}"><span class="id" title=${hint || f.id}>${name}</span><span class="ctl">${live ? this._liveControl(f, live.eid, live.st) : this._editing ? this._control(f) : this._display(f, this._value(f))}</span></div>`;
   }
 
   private async _command(cmd: string) {
