@@ -55,13 +55,16 @@ The entity goes back to its maximum (or on) when the plan equals the forecast, w
 
 ## The P1 meter
 
-You pick the P1 meter as a device on the **Settings** tab. ZenMaster reads every power entity (W or kW) on that device and on the devices under it; a Shelly Pro 3EM, for example, puts each phase on a child device from Home Assistant 2026.12.
+You pick the P1 meter as a device on the **Settings** tab. ZenMaster reads every power entity (W or kW) on that device and on the devices under it; a Shelly Pro 3EM, for example, puts each phase on a child device from Home Assistant 2026.12. It reads the `unique_id` of each entity, the fixed key its integration gives it, and not the name: the name follows the language of Home Assistant, the key does not. The part all keys share, such as the serial number, is left out.
 
-- **Phase.** The name gives the phase: `phase_1`, `phase1`, `_l1`, `phase_a` or the Dutch `fase_1` is L1, and so on. A name without a phase is the grid total.
-- **Direction.** `produc` or `returned` in the name is export; `consum`, `delivered` or `verbruik` is import. When the meter also has a net total, the import and export totals are not used.
-- **Not a reading.** Entities with `demand`, `peak`, `average`, `min_power`, `max_power`, `threshold` or `battery` in the name are skipped, such as the capacity tariff.
-- **Own rules** apply to SolarEdge (a magnitude with a separate direction), Enphase Envoy, SMA and Huawei Solar (export positive).
-- **One phase.** With the distribution setting `phases` at 1, the meter total counts as L1, the plan and the base load only use L1, and every battery and consumer is set to L1.
+- **Phase.** A meter names its phases with `phase_1`, `phase1`, `_l1`, `fase_1`, `power1`, `grid_a_power` or `a_act_power`, numbered 1/2/3, a/b/c or one/two/three. A way of naming counts only when all three phases occur. A key without a phase is the grid total.
+- **Direction.** `produc` or `returned` in the key is export; `consum`, `delivered` or `verbruik` is import. When the meter also has a net total, the import and export totals are not used.
+- **Not a reading.** Entities with `demand`, `peak`, `average`, `min_power`, `max_power`, `threshold`, `battery`, `solar` or `inverter` in the key are skipped, such as the capacity tariff.
+- **Own rules** apply to DSMR, Tibber, YouLess, Anker Solix, Enphase Envoy, SMA, SolarEdge (a magnitude with a separate direction) and Huawei Solar (export positive).
+- **One total.** The grid total is one net entity, or one consumed and produced pair. When the meter gives anything else, ZenMaster does not regulate and a notification lists the entities it found.
+- **P1 source.** The setting next to the meter. `auto` derives the total as described here. With `total` you pick the net sensor yourself (positive is import), with `consumed + produced` the two sensors. A net sensor that is positive on export goes under produced alone. The phases still come from the device.
+- **Diagnostics.** Every time the meter is read in, the Events list on the Diagnostics tab shows which entities were taken for the total and for each phase, with their sign.
+- **One phase.** With the distribution setting `phases` at 1, the meter total counts as L1, the phase sensors of the meter are not used, the plan and the base load only use L1, and every battery and consumer is set to L1.
 
 ## Base load per phase
 

@@ -720,6 +720,22 @@
         "name": "Licznik P1",
         "description": "Urządzenie z czujnikami mocy Twojego licznika P1. Bez niego regulacja pozostaje wyłączona."
       },
+      "p1_source": {
+        "name": "Źródło P1",
+        "description": "Jak odczytywana jest moc sieci. Auto wyprowadza ją z czujników licznika P1; przy total lub consumed + produced czujniki wybierasz samodzielnie."
+      },
+      "p1_total": {
+        "name": "Moc sieci",
+        "description": "Czujnik z mocą netto sieci: dodatnia to pobór, ujemna to oddawanie."
+      },
+      "p1_consumed": {
+        "name": "Moc pobierana",
+        "description": "Czujnik z mocą pobieraną z sieci."
+      },
+      "p1_produced": {
+        "name": "Moc oddawana",
+        "description": "Czujnik z mocą oddawaną do sieci."
+      },
       "ip": {
         "name": "Adres IP",
         "description": "Urządzenia w Twojej sieci."
