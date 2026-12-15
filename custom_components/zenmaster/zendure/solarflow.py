@@ -109,6 +109,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.soc_max_user = 0.0  # the user's soc_max while a calibration holds the device's own limit at 100 %
         self.calibrating = False  # out of the fleet and charging on to 100 %
         self.reading = False  # the measured power is being asked for after a command
+        self.rounds = 0  # rounds of the device loop since the last watch
         self.device_queue: asyncio.Queue[tuple[Command, Any]] = asyncio.Queue()
         self.device_task = asyncio.get_running_loop().create_task(self.device_loop())
 
@@ -116,6 +117,13 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         if self.device_task is not None:
             self.device_task.cancel()
         self._ble_close()
+
+    def watch(self) -> None:
+        # an offline device or a loop without a round is logged: the first hour every quarter, after that every hour
+        rounds, self.rounds = self.rounds, 0
+        if (not rounds or self.state == DeviceState.OFFLINE) and ((quarters := (time.time() - self.state_since) // 900) <= 4 or quarters % 4 == 0):
+            line = next((f.f_lineno for f in self.device_task.get_stack()), "ended")
+            EVENT.info("%s %s: %s rounds, loop at %s, ip %s", self.title, self.state.name.lower(), rounds, line, self.ip)
 
     @property
     def charge_max_power(self) -> int:
@@ -431,6 +439,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             _LOGGER.exception("calibration %s", self.device_id)
         while True:
             cmd = Command.TIMEOUT  # nothing taken off the queue yet this round
+            self.rounds += 1
             try:
                 # get next item from queue
                 try:

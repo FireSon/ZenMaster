@@ -494,6 +494,10 @@ class Coordinator:
 
     async def timer_elapsed(self, _now=None) -> None:
         await self._store_save()
+        # every quarter a device with a loop of its own is watched
+        for d in self.devices:
+            if hasattr(d, "watch"):
+                d.watch()
 
     async def _store_save(self) -> None:
         # the devices key is replaced as a whole, so removed devices drop out; every other setting in the payload stays.
