@@ -75,6 +75,20 @@ Each due day adds `CALIBRATE_EUR = 0.02` EUR per kWh to the end value of that pa
 
 While a calibration is due the device's own upper SoC limit is set to 100 %, and the user's `soc_max` is kept for afterwards. On the last day (30 days), above 80 % SoC, the battery leaves the fleet and charges on at full power until it is full. Once it has reached 100 % the user's `soc_max` goes back and the battery rejoins the fleet at rest. Batteries of other brands report no due days.
 
+## Tail of a charge to full
+
+The last percents of a charge take more energy and more time than the SoC shows: the SoC hangs on one value while the battery keeps charging at a lower power. ZenMaster learns this tail per battery from the recorder:
+
+| Learned | Meaning |
+| --- | --- |
+| Level | the percent, from 95 % on, in which a charge to 100 % took the most energy |
+| Energy | the kWh over AC from that percent to 100 % |
+| Power | the kW while the battery charged there |
+
+Of the charges to 100 % in the last 10 days the one with the most energy counts. The tail is learned after a start and after a day in which the battery got full, and it shows in the events of the Diagnostics tab. Only Zendure batteries report when they got full; other brands learn after a start only.
+
+In the plan a quarter is shared between full power below the level and the learned power above it, and what goes in above the level counts for the learned energy. A charge to full therefore starts earlier. A battery whose upper SoC limit lies at or below the level, or that has not reached 100 % in those 10 days, is planned without a tail.
+
 ## Battery delivery cap
 
 Some countries cap what plug-in batteries may deliver to the house, for example 800 W in Germany. The distribution setting `max_output` (in W, 0 is no cap) adds one row per quarter. A consumer on a battery's [off-grid socket](https://github.com/FireSon/ZenMaster/wiki/Zendure#off-grid-socket) is not fed into the house, so what it is planned to draw in that quarter comes on top:
