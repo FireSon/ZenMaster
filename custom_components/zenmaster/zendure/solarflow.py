@@ -107,6 +107,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.smart_mode_wanted: int | None = None  # the smartMode the fleet mode last wanted: a write only on a change of it, so one flash write per change whatever the device reports
         self.soc_max_user = 0.0  # the user's soc_max while a calibration holds the device's own limit at 100 %
         self.calibrating = False  # out of the fleet and charging on to 100 %
+        self.reading = False  # the measured power is being asked for after a command
         self.device_queue: asyncio.Queue[tuple[Command, Any]] = asyncio.Queue()
         self.device_task = asyncio.get_running_loop().create_task(self.device_loop())
 
@@ -182,7 +183,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         "VoltWakeup": (HaSensor, "volt_wakeup", {"uom": "V", "device_class": "voltage", "state_class": "measurement", "disabled": True}),
         "wifiState": (HaBinarySensor, "wifi_state", {"disabled": True}),
     }
-    HANDLED = ("smartMode", "chargeLimit", "chargeMaxLimit")  # read in update_properties, no entity of their own
+    HANDLED = ("smartMode", "chargeLimit", "chargeMaxLimit", "getAll")  # read in update_properties, no entity of their own; getAll is the echo of the read at connect
 
     def entity_create(self) -> None:
         HaSensor(self, "soc", "electricLevel", uom="%", device_class="battery", state_class="measurement")
@@ -232,6 +233,13 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
 
     def mqtt_power_off(self) -> None:
         self.mqtt_publish("properties/write", _limits(0))
+
+    def mqtt_read(self) -> None:
+        """The measured power by name, every second until it is at the setpoint or has had its time."""
+        self.mqtt_publish("properties/read", {"properties": ["outputHomePower", "gridInputPower"]})
+        self.reading = not self.power_reached(time.time())
+        if self.reading:
+            self.hass.loop.call_later(1, self.mqtt_read)
 
     def entity_write(self, entity, value):
         self.properties_write({entity.vendor_id: value})
@@ -285,6 +293,10 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             return self.power_actual
         if self.connection in [ConnectionType.CLOUD, ConnectionType.LOCAL]:
             self.mqtt_power(watts)
+            # over the broker the device reports on its own clock: ask for the measured power until it is in
+            if not self.reading and hasattr(self.hass.loop, "call_later"):
+                self.reading = True
+                self.hass.loop.call_later(1, self.mqtt_read)
         elif self.connection != ConnectionType.OFFLINE:
             self.device_queue.put_nowait((Command.POWER, _limits(watts)))
         else:

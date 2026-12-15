@@ -138,6 +138,34 @@ def test_power_hyper_publishes_hemsep() -> None:
     asyncio.run(scenario())
 
 
+def test_a_broker_command_asks_for_the_measured_power() -> None:
+    # over the broker the device reports on its own clock: after a command the two powers are asked by name, every second until the power is in
+    async def scenario() -> None:
+        d = make_device()
+        d.connection = ConnectionType.LOCAL
+        later = []
+        d.hass.loop.call_later = lambda delay, callback: later.append((delay, callback))
+
+        d.power(500, DistributionMode.MANUAL)
+        assert d.reading and later == [(1, d.mqtt_read)]
+        d.power_since = 0.0  # the hold after the last command has passed
+        d.power(600, DistributionMode.MANUAL)
+        assert len(later) == 1  # one chain, however many commands
+
+        # not there yet: the read goes out and the next one is planned
+        d.mqtt_read()
+        topic, cmd = d.mqtt.published[-1]
+        assert topic == "iot/gDa3tb/simdev/properties/read" and cmd["properties"] == ["outputHomePower", "gridInputPower"] and len(later) == 2
+
+        # the power is in: one last read and the chain ends
+        d.power_actual = 600
+        d.mqtt_read()
+        assert not d.reading and len(later) == 2
+        d.unload()
+
+    asyncio.run(scenario())
+
+
 def test_hyper_sets_auto_model_back_to_0() -> None:
     # an autoModel other than 0 overrules the limits on a Hyper: written back to 0 as it comes in, nothing for 0 or a device that only reports
     async def scenario() -> None:
