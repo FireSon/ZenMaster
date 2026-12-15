@@ -720,6 +720,22 @@
         "name": "Compteur P1",
         "description": "L'appareil avec les capteurs de puissance de votre compteur P1. Sans lui, la régulation reste arrêtée."
       },
+      "p1_source": {
+        "name": "Source P1",
+        "description": "Comment la puissance du réseau est lue. Auto la déduit des capteurs du compteur P1 ; avec total ou consumed + produced, vous choisissez vous-même les capteurs."
+      },
+      "p1_total": {
+        "name": "Puissance réseau",
+        "description": "Le capteur avec la puissance nette du réseau : positive en soutirage, négative en injection."
+      },
+      "p1_consumed": {
+        "name": "Puissance consommée",
+        "description": "Le capteur avec la puissance prise sur le réseau."
+      },
+      "p1_produced": {
+        "name": "Puissance produite",
+        "description": "Le capteur avec la puissance injectée dans le réseau."
+      },
       "ip": {
         "name": "Adresse IP",
         "description": "De l'appareil dans votre réseau."

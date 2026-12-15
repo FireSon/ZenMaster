@@ -720,6 +720,22 @@
         "name": "P1-meter",
         "description": "Het apparaat met de vermogenssensoren van je P1-meter. Zonder deze staat de regeling uit."
       },
+      "p1_source": {
+        "name": "P1-bron",
+        "description": "Hoe het netvermogen gelezen wordt. Auto leidt het af uit de sensoren van de P1-meter; bij total of consumed + produced kies je de sensoren zelf."
+      },
+      "p1_total": {
+        "name": "Netvermogen",
+        "description": "De sensor met het netto netvermogen: positief is afname, negatief is teruglevering."
+      },
+      "p1_consumed": {
+        "name": "Verbruikt vermogen",
+        "description": "De sensor met het vermogen dat van het net komt."
+      },
+      "p1_produced": {
+        "name": "Geproduceerd vermogen",
+        "description": "De sensor met het vermogen dat naar het net gaat."
+      },
       "ip": {
         "name": "IP-adres",
         "description": "Van het apparaat in je netwerk."

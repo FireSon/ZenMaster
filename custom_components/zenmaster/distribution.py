@@ -94,6 +94,9 @@ class Distribution(EntityDevice):
         ConfigField("phases", {"select": {"options": [{"value": "3", "label": "3"}, {"value": "1", "label": "1"}]}}, cast=int, required=False),
         ConfigField("max_output", {"number": {"min": 0, "step": 100, "unit_of_measurement": "W"}}, cast=int, required=False),
         ConfigField("p1_device", {"device": {}}, cast=str, required=False),
+        ConfigField("p1_source", {"select": {"options": [{"value": "auto", "label": "auto"}, {"value": "total", "label": "total"}, {"value": "pair", "label": "consumed + produced"}]}}, cast=str, required=False),
+        ConfigField("p1_total", {"entity": {"domain": "sensor"}}, cast=str, required=False, visible_when={"p1_source": "total"}),
+        *(ConfigField(k, {"entity": {"domain": "sensor"}}, cast=str, required=False, visible_when={"p1_source": "pair"}) for k in ("p1_consumed", "p1_produced")),
         ConfigField("diagnostics", {"boolean": {}}, cast=bool, required=False),
         ConfigField("log_level", {"select": {"options": [{"value": "default", "label": "default"}, {"value": "info", "label": "info"}, {"value": "debug", "label": "debug"}]}}, cast=str, required=False, visible_when={"diagnostics": True}),
         *(ConfigField(k, {"entity": {}}, readonly=True) for k in ("mode", "manual_power", "setpoint_correction", "soc", "available_kwh", "capacity_kwh", "charge_power", "discharge_power", "charge_power_aggr", "discharge_power_aggr", "grid_import", "grid_export", "grid_l1", "grid_l2", "grid_l3", "optimize", "savings_today", "cost_today", "cost_expected")),
@@ -103,6 +106,8 @@ class Distribution(EntityDevice):
         dr.async_get(hass).async_get_or_create(config_entry_id=entry_id, config_subentry_id=subentry_id, identifiers={(DOMAIN, PANEL_TITLE)}, name="Distribution")  # display name only; ids stay on PANEL_TITLE
         EntityDevice.__init__(self, hass, PANEL_TITLE, DOMAIN, subentry_id=subentry_id)  # ids on "zenmaster", not the split "zen_master"
         self.p1_device: str = ""
+        self.p1_source: str = "auto"  # auto derives the total from the meter, total and pair take the user's own entities
+        self.p1_total = self.p1_consumed = self.p1_produced = ""
         self.diagnostics: bool = False  # the diagnostics tab in the panel
         self.log_level: str = "default"  # default leaves the level to Home Assistant
         self.ignored = 0.0  # W the short-load consumers draw now, set by the coordinator on every P1 tick

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import re
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -23,7 +25,7 @@ from zeroconf import ServiceStateChange
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo
 
 from .config import Config, read_field
-from .log import LOGGER, LogBuffer
+from .log import EVENT, LOGGER, LogBuffer
 from .playground.solve import solve
 from .solver.baseload import BaseLoad
 from .solver.battery import DistributionEntry
@@ -66,23 +68,28 @@ SUBENTRY_TYPES = {
 DRIVERS = (ZendureDriver, MarstekDriver, AnkerDriver, SessyDriver, DeyeDriver, VictronDriver)
 
 # per integration how its grid total is read: ("enum", power fragment, direction fragment, the state that means export),
-# or a list of (name fragment, sign) for the total and the phases; absent means the default produced/consumed name rules
+# or a list of (unique_id fragment, sign) for the total and the phases, the first that fits counts and 0 leaves a total out; absent means the default produced/consumed rules
 P1_PROFILES: dict[str, Any] = {
     "solaredge": ("enum", "grid_power", "grid_flow_direction", "export"),
-    "enphase_envoy": [("net_consumption", 1)],
+    "enphase_envoy": [("balanced_net_consumption", 0), ("net_consumption", 1)],
     "sma": [("metering_power_absorbed", 1), ("metering_power_supplied", -1), ("feed", -1), ("draw", 1)],
+    "dsmr": [("current_electricity_usage", 1), ("current_electricity_delivery", -1), ("_positive", 1), ("_negative", -1)],
+    "tibber": [("rt_powerproduction", -1), ("rt_power", 1)],
+    "youless": [("extra_usage", 0), ("_usage", 1)],
+    "anker_solix": [("grid_power_signed", 1)],
 }
-PHASE_FRAGS = ((), ("phase_1", "phase1", "_l1", "phase_a", "fase_1"), ("phase_2", "phase2", "_l2", "phase_b", "fase_2"), ("phase_3", "phase3", "_l3", "phase_c", "fase_3"))  # indexed on Phase: the name fragments that put a P1 entity on that phase, Dutch included
+# each a way a meter names L1, L2 and L3 in its unique_id
+PHASE_FRAGS = [[f % n for n in numbers] for f in ("phase_%s", "phase%s", "_l%s", "fase_%s", "power%s", "grid_%s_power", "_%s_act_power") for numbers in ("123", "abc", ("one", "two", "three"))]
 # P1 entities in W or kW that are no reading of the grid: the capacity tariff, the meter's statistics and thresholds, a battery group
-NOT_METER = ("demand", "peak", "average", "min_power", "max_power", "threshold", "battery")
+NOT_METER = ("demand", "peak", "average", "min_power", "max_power", "threshold", "battery", "solar", "inverter")
 # name fragments that give a P1 entity its direction: export (DSMR says returned) and import (DSMR says delivered)
 PRODUCED = ("produc", "returned")
 CONSUMED = ("consum", "delivered", "verbruik")
 
 
-def phase_of(eid: str) -> Phase:
-    # the phase a P1 entity name points at; Phase.all is a grid total
-    return next((p for p in (Phase.l1, Phase.l2, Phase.l3) if any(f in eid for f in PHASE_FRAGS[p])), Phase.all)
+def phase_of(key: str, frags: list) -> Phase:
+    # the phase a P1 key points at; Phase.all is a grid total
+    return next((Phase(t.index(f) + 1) for t in frags for f in t if f in key), Phase.all)
 
 
 def title_taken(entry, title: str, skip: str = "") -> bool:
@@ -193,7 +200,7 @@ class Coordinator:
 
         # solver wiring: the blackboard, the quarter tick and one solve on the structure built in it
         self.solver.hass = self.hass
-        if self.distribution.p1_device:  # every power entity on the P1 device feeds total/L1/L2/L3 by name
+        if self.distribution.p1_device:  # every power entity on the P1 device feeds total/L1/L2/L3 by unique_id
             self._track_p1(self.distribution.p1_device)
         self._unsubs.append(async_track_time_change(self.hass, self._tick, minute=[0, 15, 30, 45], second=0))
         await self._tick(rebuild=True)
@@ -550,40 +557,55 @@ class Coordinator:
         ids = [device_id, *(d.id for d in registry.devices if device_id in (d.via_device_id, getattr(d, "parent_device_id", None))), *(d.id for d in getattr(registry, "child_devices", ()) if d.parent_device_id == device_id)]
         entries = [e for i in ids for e in er.async_entries_for_device(er.async_get(self.hass), i)]
         states = getattr(self.hass, "states", None)  # absent offline (tests/tools), then the registry is all there is
+        # the unique_id says what an entity is in every language; the name does not
+        uids = {e.entity_id: re.sub(r"[^a-z0-9]+", "_", e.unique_id.lower()) for e in entries}
         entities = []
         for e in entries:
             attrs = getattr(states.get(e.entity_id) if states else None, "attributes", None) or {}
             unit = attrs.get("unit_of_measurement") or e.unit_of_measurement  # the integration sets both at runtime, so the state comes first
-            if not any(f in e.entity_id for f in NOT_METER) and ((attrs.get("device_class") or e.original_device_class or e.device_class) == "power" or unit in ("W", "kW", "kilowatt", "kilowatts")):
+            if (attrs.get("device_class") or e.original_device_class or e.device_class) == "power" or unit in ("W", "kW", "kilowatt", "kilowatts"):
                 entities.append((e.entity_id, 1000 if unit in ("kW", "kilowatt", "kilowatts") else 1))
+        # the part every unique_id shares (the serial or MAC) goes, back to its last separator; a word that is no grid reading strikes the entity
+        cut = max(os.path.commonprefix([uids[eid] for eid, _ in entities]).rfind("_"), 0) if len(entities) > 1 else 0
+        keys = {eid: uids[eid][cut:] for eid, _ in entities}
+        entities = [(eid, factor) for eid, factor in entities if not any(f in keys[eid] for f in NOT_METER)]
+        # a way of naming the phases counts when all three occur; with one phase every match only stays out of the total
+        frags = [t for t in PHASE_FRAGS if self.distribution.phases == 1 or all(any(f in keys[eid] for eid, _ in entities) for f in t)]
         platform = entries[0].platform if entries else ""
         flip = -1 if platform == "huawei_solar" else 1  # Huawei signs the grid the other way: positive is export
 
         # the sign of a total: the profile names it, else produced/consumed in the name does, and a net wins over the pair
-        totals = [eid for eid, _ in entities if phase_of(eid) == Phase.all]
-        has_net = any(not any(f in eid for f in PRODUCED + CONSUMED) for eid in totals)
+        totals = [eid for eid, _ in entities if phase_of(keys[eid], frags) == Phase.all]
+        has_net = any(not any(f in keys[eid] for f in PRODUCED + CONSUMED) for eid in totals)
         profile = P1_PROFILES.get(platform)
         if profile and profile[0] == "enum":
             # SolarEdge: an unsigned magnitude, its sign comes live from a separate direction enum; without that enum the magnitude is useless
-            self.p1_direction = (next((e.entity_id for e in entries if profile[2] in e.entity_id), ""), profile[3])
+            self.p1_direction = (next((e.entity_id for e in entries if profile[2] in uids[e.entity_id]), ""), profile[3])
             profile = [(profile[1], 1 if self.p1_direction[0] else 0)]
 
         # every entity on its phase with its signed factor: the profile signs what it names, else a phase entity is consumed unless its name says produced
         self.p1_entities = [[], [], [], []]
         for eid, factor in entities:
-            phase = phase_of(eid)
-            if profile and (match := next((s for frag, s in profile if frag in eid), 0)):
+            phase = phase_of(keys[eid], frags)
+            if profile and (match := next((s for frag, s in profile if frag in uids[eid]), 0)):
                 sign = match
             elif phase != Phase.all:
-                sign = -1 if any(f in eid for f in PRODUCED) else 1
+                sign = -1 if any(f in keys[eid] for f in PRODUCED) else 1
             elif profile:
                 sign = 0
-            elif any(f in eid for f in PRODUCED):
+            elif any(f in keys[eid] for f in PRODUCED):
                 sign = 0 if has_net else -1
             else:
-                sign = 0 if has_net and any(f in eid for f in CONSUMED) else 1
-            if sign:
+                sign = 0 if has_net and any(f in keys[eid] for f in CONSUMED) else 1
+            if sign and (phase == Phase.all or self.distribution.phases != 1):
                 self.p1_entities[phase].append((eid, sign * flip * factor))
+        # the user's own entities are the total; derived it is one net entity or one pair, anything else is a guess the regulator does not run on
+        total, d = self.p1_entities[Phase.all], self.distribution
+        found = ", ".join(eid for eid, _ in total) or "none"
+        if own := {"total": [(d.p1_total, 1)], "pair": [(d.p1_consumed, 1), (d.p1_produced, -1)]}.get(d.p1_source):
+            total[:] = [(eid, sign * watt_factor(self.hass.states.get(eid))) for eid, sign in own if eid]
+        elif sorted(f * flip > 0 for _, f in total) not in ([True], [False, True]):
+            total.clear()
         self.distribution.p1_entities = self.p1_entities  # export_replay reads the total entities from it
 
         # only the total entities trigger; the phases are read along with them
@@ -596,9 +618,10 @@ class Coordinator:
 
         # the regulator never runs without a total: name the meter that gave none
         if not self.p1_entities[Phase.all]:
-            persistent_notification.async_create(self.hass, f"P1 meter '{platform}' delivered no usable grid total", PANEL_TITLE, f"{DOMAIN}_p1")
+            persistent_notification.async_create(self.hass, f"P1 meter '{platform}' gave no single grid total (found: {found}). Choose the entities yourself under P1 source.", PANEL_TITLE, f"{DOMAIN}_p1")
         self.p1_slots = {"total" if p == Phase.all else p.name: list(self.p1_entities[p]) for p in Phase}  # each entity with its signed watt factor, so the base load reads a kW meter right
         self.solver.globals["p1"] = self.p1_slots
+        EVENT.info("P1 meter %s (%s): %s", platform, d.p1_source, self.p1_slots)
 
     def _p1_changed(self, _: float) -> None:
         # a grid total entity reported: read the meter, each value its one net entity or consumed and produced added through their signed factors, and hand total and phases to the regulator
