@@ -78,7 +78,7 @@ sell = spot x export_factor + export_markup
 
 `spot` is the day-ahead price converted from EUR/MWh to EUR/kWh, `tou` is the French time-of-use grid fee (zero elsewhere).
 
-Providers that deliver an all-in price (Tibber, Zonneplan, NOMOS, Octopus) use that price directly for the real quarters. For the forecast tail they add the average difference between their all-in price and the spot price over the real quarters. Frank Energie builds its tail as `spot x (1 + VAT/100) + sourcing markup + energy tax`, with the last markup and tax it received. NOMOS and Octopus apply the country's feed-in rule to the sell price; Tibber, Zonneplan and Frank use the provider's market price as sell price.
+Providers that deliver an all-in price (Tibber, Zonneplan, NOMOS, Octopus) use that price directly for the real quarters. The forecast tail is built from those real prices, see below. NOMOS and Octopus apply the country's feed-in rule to the sell price; Tibber, Zonneplan and Frank use the provider's market price as sell price.
 
 **Fixed tariff.** The prices on the card are used as they are, so enter them as your contract charges them. Every quarter gets the normal price, or the off-peak price inside the off-peak hours. The hours are written like `23:00-07:00` or `22h00-6h00 ; 14h-17h`: every two times are one range, and a range may pass midnight. The off-peak hours only count with an off-peak price; hours that cannot be read leave the whole day at the normal price, with a warning in the log. The sell price is the feed-in price, or 0 when it is empty.
 
@@ -86,46 +86,30 @@ Providers that deliver an all-in price (Tibber, Zonneplan, NOMOS, Octopus) use t
 
 ```mermaid
 flowchart LR
-    H[Recorded price history<br/>hourly statistics] --> F[Least-squares fit<br/>per window 10/14/21 days]
-    W[Open-Meteo<br/>irradiance and wind] --> F
-    F --> S{Best error on<br/>last 3 days}
-    S --> R[Refit winner up to now]
-    R --> SH[Intraday shape]
-    E[EpexPredictor<br/>indicative curve] --> L[Level per day]
-    SH --> T[Tail = level x shape]
-    L --> T
-    T --> X[Cross-fade 8 quarters<br/>from the last real price]
+    R[Real price of the known day<br/>without VAT] --> D[Delta per quarter of the day]
+    E[EpexPredictor<br/>seven-day curve] --> D
+    D --> T[Tail = curve + delta]
+    E --> T
+    T --> V[Plus VAT]
 ```
 
-### The shape model
+The tail starts where the real prices end, and is built the same way for every provider.
 
-ZenMaster fits its own published buy and sell price sensors on their recorded history (hourly means from the recorder statistics). A series needs at least 168 hours of history, otherwise the fallback below is used. The model is ordinary least squares on:
-
-- a constant;
-- sine and cosine of the hour of day for the 24, 12 and 8 hour harmonics;
-- a weekend flag (Saturday and Sunday);
-- solar irradiance (direct normal plus diffuse, in W/m2, divided by 1000);
-- wind speed at 10 m (m/s, divided by 10).
-
-The weather comes from Open-Meteo, hourly, covering the history and eight forecast days.
-
-### The rolling window
-
-Three window lengths are tried: 10, 14 and 21 days. The most recent 3 days are held back as a test set. Each window is fitted on the days just before that test set and scored by its mean absolute error on it. A window needs at least 18 hours of data per day of its length to take part; the test set needs at least 24 hours and the rest at least 48. The window with the lowest error wins and is refitted on its length up to now, so the newest days are in the model. Because the winner is chosen again on every refresh, the window length follows the season.
-
-### The tail
-
-The tail starts where the real prices end. For each tail day (blocks of 96 quarters):
+1. For the quarters with a real price, the curve of EpexPredictor holds the real market price. Per quarter of the day the delta is the real buy price without VAT minus the curve. Markup, energy tax, grid fee and anything else your supplier charges per kWh are in that delta.
+2. With today and tomorrow both known, the latest day supplies the delta. A quarter of the day without a real price, before the market publishes tomorrow, gets the mean of the deltas there are.
+3. For every forecast quarter: the curve plus the delta of its quarter of the day, then VAT.
 
 ```
-tail = level_of_day x shape / mean(shape over that day)
+tail = (curve + delta[quarter of the day]) x (1 + VAT/100)
 ```
 
-The level is the mean of the positive EpexPredictor indicative prices for that day, which keeps the day-to-day contrast the battery plans its arbitrage on. The shape comes from the fitted model. Without a fitted model, the shape is the per-quarter-of-day profile of the real day-ahead prices, normalised to its mean; that needs at least 24 quarters of real prices, and quarters of day without a real sample keep their indicative value.
+VAT is left out of the delta because it is a percentage of the price: a delta taken on a cheap day would otherwise miss the VAT on a dear day.
 
-Finally the first 8 tail quarters are cross-faded from the last real price: quarter `i` (0 to 7) gets weight `(i + 1) / 9` on the tail value and the rest on the last real price. The buy tail gets its own fitted shape in the same way.
+The sell tail is the curve itself, with the feed-in rule of the provider over it.
 
-For EDF Tempo the shaped buy tail is then held to the Tempo rules, per quarter of the colour day (06:00 to 06:00) at its off-peak or peak rate. A Sunday is always blue, so its quarters get the blue rate. A Saturday, and a weekday from April to October, is never red, so its quarters are capped at the white rate; a weekday from November to March keeps the tail as it is. French public holidays are not taken into account.
+A refresh that brings no real price at all fails, and the last prices stay. NextEnergy has no real prices and keeps its tail from the tariff table.
+
+For EDF Tempo the buy tail is then held to the Tempo rules, per quarter of the colour day (06:00 to 06:00) at its off-peak or peak rate. A Sunday is always blue, so its quarters get the blue rate. A Saturday, and a weekday from April to October, is never red, so its quarters are capped at the white rate; a weekday from November to March keeps the tail as it is. French public holidays are not taken into account.
 
 See [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner) for how these prices drive the plan and [Battery model](https://github.com/FireSon/ZenMaster/wiki/Battery-Model) for how the battery uses them.
 

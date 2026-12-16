@@ -1,6 +1,6 @@
 # Recorder
 
-ZenMaster learns almost everything about your home from the Home Assistant recorder: the base load, the house and tank models, the price shape, the solar factor, appliance cycles, battery wear and the phase of every device. The recorder is a hard dependency in the manifest; without its history the calibrations have nothing to learn from.
+ZenMaster learns almost everything about your home from the Home Assistant recorder: the base load, the house and tank models, the solar factor, appliance cycles, battery wear and the phase of every device. The recorder is a hard dependency in the manifest; without its history the calibrations have nothing to learn from.
 
 This page describes what ZenMaster reads, at which resolution, how often, and what it does to keep the load on the database and the event loop low.
 
@@ -24,7 +24,6 @@ The recorder offers several kinds of data, and ZenMaster uses the coarsest one t
 | House model: heat pump power, room temperature, solar meters | hourly `mean` | 365 days | weekly, first at start |
 | Tank RC model (electric boiler, pool) | hourly `mean` | 90 days | weekly, first at start |
 | Hot water heat pump night loss | raw states, held per minute | 11 days (10 nights) | daily, first at start |
-| Price shape model: ZenMaster's own buy and sell price sensors | hourly `mean` | 24 days | at start and at each price refresh |
 | Solar factor per production meter | 5-minute `mean`, averaged to quarters | 10 days | daily, first at start |
 | Quarters a solar group's inverter was held back | raw states of its curtailment entity | 10 days | daily, with the solar factor |
 | Appliance cycle profile | 5-minute `mean`, three to a quarter | 10 days | weekly, first at start |
@@ -73,7 +72,7 @@ What a calibration learns is stored, so a restart does not have to wait for it:
 - the house model, the tank RC model, the hot water heat pump losses and the appliance cycle profile are saved under `learned` in the entry's config subentry; an entry without one uses the shared `zenmaster_calibration` store;
 - on start they are restored before the first plan, and the next calibration simply runs on its own schedule.
 
-The base load profile, the solar factor and the price shape are not stored; they are rebuilt from the recorder at start, which is why their first read comes right away.
+The base load profile and the solar factor are not stored; they are rebuilt from the recorder at start, which is why their first read comes right away.
 
 ## Plan history across restarts
 

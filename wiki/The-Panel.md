@@ -69,7 +69,7 @@ The panel and the settings are available in Dutch, English, German, French and P
 
 The **Diagnostics** tab is hidden until you turn on *Diagnostics* on the ZenMaster card of the Settings tab. A selector at the top right switches between four parts: events, writes, plan and log. The log holds the last 2000 log lines of ZenMaster, newest first, with a button that copies them for an issue.
 
-The **events** are: the solver ran, the mode was set by you or by the solver, a Zendure battery went offline or came back, was found or moved to the own broker, the MQTT connection opened or closed, the tail of a battery's charge to full was learned, and which entities of the P1 meter were taken for the grid total and the phases. Events are always kept, whatever the log level.
+The **events** are: the solver ran, the mode was set by you or by the solver, a Zendure battery went offline or came back, is still offline, got a new address, was found or moved to the own broker, the MQTT connection opened or closed, the tail of a battery's charge to full was learned, and which entities of the P1 meter were taken for the grid total and the phases. Events are always kept, whatever the log level.
 
 **Writes** is a table of the last 24 hours per Zendure device: the commands sent over zenSDK, how many the device rejected, the failed zenSDK rounds, the commands sent over MQTT and over Bluetooth, and the last error. MQTT and Bluetooth have no answer, so there only what was sent is counted. The counts start again after a restart of Home Assistant.
 
