@@ -19,7 +19,9 @@ flowchart LR
 - Steered over the local zenSDK HTTP API where the device has it, otherwise over a local MQTT broker, with Bluetooth as fallback.
 - Devices are found automatically over MQTT, mDNS and Bluetooth.
 - **Pair** under the lanes in the panel connects a new battery over Bluetooth.
-- A device on zenSDK counts as offline only after three failed rounds in a row. A device that announces a second address over mDNS (LAN and Wi-Fi) keeps its working zenSDK address.
+- A device on zenSDK counts as offline only after five failed rounds in a row, with 30 seconds between them. A device that streams its reports counts as offline after three minutes of silence. While it is offline ZenMaster keeps trying to reach it, at most three minutes apart.
+- An offline device, or a device whose loop did not run, is logged as an event: the first hour every quarter, after that every hour. A new address of a device is an event too.
+- A device that announces a second address over mDNS (LAN and Wi-Fi) keeps its working zenSDK address.
 
 ## The own MQTT broker
 
