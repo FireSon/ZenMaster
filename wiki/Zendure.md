@@ -43,7 +43,6 @@ The Zendure settings for the connection: **Broker** is Internal (Home Assistant 
 - The phase of each battery is detected from its power jumps in the recorder history. See [Solar, base load and phases](https://github.com/FireSon/ZenMaster/wiki/Solar-Base-Load-and-Phases).
 - A battery that has not been full for a while gets a growing discount in the plan to charge to 100 %, so the plan picks a cheap or sunny moment for it. On day 30 without a full charge, once above 80 % SoC, it leaves the fleet and charges to full. See [Battery model](https://github.com/FireSon/ZenMaster/wiki/Battery-Model).
 - The plan charges a battery at its `charge_max_power`, so a SolarFlow set below its rated power gets enough charge quarters.
-- A Hyper 2000 is steered through its HEMS command, which makes it follow faster. In this mode it charges with at most 800 W.
 - The last percents of a charge take longer than the SoC shows; the plan learns that per battery and starts a charge to full earlier. See [Battery model](https://github.com/FireSon/ZenMaster/wiki/Battery-Model#tail-of-a-charge-to-full).
 - A Hyper that reports an `autoModel` other than 0 ignores the limits ZenMaster writes; a Hyper that ZenMaster steers gets `autoModel` 0 written back once.
 
