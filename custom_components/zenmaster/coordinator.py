@@ -200,7 +200,7 @@ class Coordinator:
 
         # solver wiring: the blackboard, the quarter tick and one solve on the structure built in it
         self.solver.hass = self.hass
-        if self.distribution.p1_device:  # every power entity on the P1 device feeds total/L1/L2/L3 by unique_id
+        if self.distribution.p1_device or self.distribution.p1_source != "auto":  # every power entity on the P1 device feeds total/L1/L2/L3 by unique_id; the user's own entities need no device
             self._track_p1(self.distribution.p1_device)
         self._unsubs.append(async_track_time_change(self.hass, self._tick, minute=[0, 15, 30, 45], second=0))
         await self._tick(rebuild=True)

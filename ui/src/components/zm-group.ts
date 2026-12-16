@@ -7,6 +7,8 @@ import { readValue } from '../fields.js';
 import { ensureHaPickers, haPickersReady } from '../service/ha-pickers.js';
 import type { Field, SaveResult } from '../types.js';
 
+const P1_OWN = ['p1_total', 'p1_consumed', 'p1_produced'];  // the user's own P1 entities, filtered on the chosen P1 device
+
 // Reusable editable schema-group card. Read-only by default; the pencil toggles edit mode
 // (live controls + Annuleer/Opslaan). Read-only fields stay read-only in edit mode. Fields
 // are grouped under their section_key. Saves its own {entry:{field:value}} patch and
@@ -246,7 +248,10 @@ export class ZmGroup extends LitElement {
     const v = this._draft[f.id];
     if (f.readonly) return this._display(f, v);
     if (this._usesPicker(f)) {
-      return html`<ha-selector .hass=${this.hass} .selector=${f.selector} .value=${v ?? ''} @value-changed=${(e: any) => this._set(f.id, e.detail?.value ?? '')}></ha-selector>`;
+      // the own P1 entities list only the integration of the chosen P1 device; without a device every sensor
+      const p1 = P1_OWN.includes(f.id) && this._draft.p1_device;
+      const integration = p1 ? Object.values<any>(this.hass.entities ?? {}).find((e) => e.device_id === p1)?.platform : undefined;
+      return html`<ha-selector .hass=${this.hass} .selector=${integration ? { entity: { ...f.selector.entity, integration } } : f.selector} .value=${v ?? ''} @value-changed=${(e: any) => this._set(f.id, e.detail?.value ?? '')}></ha-selector>`;
     }
     // Fallback for the standalone UI, where HA's ha-selector never loads.
     if (f.selector?.boolean) {
