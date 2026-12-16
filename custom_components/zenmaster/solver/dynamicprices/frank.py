@@ -53,7 +53,6 @@ class FrankProvider(Provider):
         # mirroring the base fetch; keep the last fixed components for the forecast tail
         size = buy.size
         base = int(now.timestamp()) // 900 * 900 - 12 * 900
-        sourcing = etx = 0.0
         tail = 12
         for row in rows:
             try:
@@ -82,9 +81,6 @@ class FrankProvider(Provider):
                     sell[slot] = buy_excl
                     tail = max(tail, slot + 1)
 
-        # remaining forecast slots: the real day's intraday shape, then all-in buy as the real rows: VAT on the market price, the last sourcing and energy tax
-        self.extend_tail(sell, tail, base, "sell")
-        buy[tail:] = sell[tail:] * (1 + self.vat / 100.0) + sourcing + etx
         self.extend_buy(buy, sell, tail, base)
         return buy, sell
 

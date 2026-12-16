@@ -48,7 +48,7 @@ class TibberProvider(Provider):
         size = buy.size
         step = int((datetime.fromisoformat(rows[1]["startsAt"]) - datetime.fromisoformat(rows[0]["startsAt"])).total_seconds()) // 900 if len(rows) > 1 else 4
         base = int(now.timestamp()) // 900 * 900 - 12 * 900  # slot 12 = the quarter containing now
-        tail, delta_sum, n = 12, 0.0, 0
+        tail = 12
         for entry in rows:
             try:
                 total, energy = float(entry["total"]), float(entry["energy"])
@@ -60,12 +60,7 @@ class TibberProvider(Provider):
                 slot = idx + q
                 if 0 <= slot < size:
                     buy[slot], sell[slot] = total, energy
-                    delta_sum += total - energy
-                    n += 1
                     tail = max(tail, slot + 1)
 
-        # forecast tail: real day's intraday shape, then extend with the average buy-sell delta
-        self.extend_tail(sell, tail, base, "sell")
-        buy[tail:] = sell[tail:] + (delta_sum / n if n else 0.0)
         self.extend_buy(buy, sell, tail, base)
         return buy, sell

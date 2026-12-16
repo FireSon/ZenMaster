@@ -258,13 +258,14 @@ class _GetSession:
         return _Resp(200, self.payload)
 
 
-def _fetch(monkeypatch, payload):
+def _fetch(monkeypatch, payload, session=None):
     from datetime import datetime
 
-    session = _GetSession(payload)
+    session = session or _GetSession(payload)
     monkeypatch.setattr(zonneplan, "async_get_clientsession", lambda *a, **k: session)
 
     async def wholesale(self, dp, now):  # the indicative base curve, replaced here so only the chart is under test
+        self.curve = np.full(dp.price_buy.data.size, 0.20)  # the bare curve the base keeps for the tail
         return np.full(dp.price_buy.data.size, 0.20), np.full(dp.price_sell.data.size, 0.20)
 
     monkeypatch.setattr(zonneplan.Provider, "fetch", wholesale)
@@ -276,11 +277,13 @@ def _fetch(monkeypatch, payload):
     return dp, session
 
 
-def test_a_chart_without_prices_leaves_the_series_untouched(monkeypatch):
-    # the silent failure we hit in production: no exception, no real prices, buy stays equal to sell
-    dp, session = _fetch(monkeypatch, {"data": {"chart": {"series": {}}}})
+def test_a_chart_without_prices_fails_the_refresh(monkeypatch):
+    # the silent failure we hit in production, no exception and no real prices, is now an error: the last prices stay
+    payload = {"data": {"chart": {"series": {}}}}
+    session = _GetSession(payload)
+    with pytest.raises(ProviderError, match="no real prices"):
+        _fetch(monkeypatch, payload, session)
     assert session.calls, "de chart-endpoint moet aangeroepen zijn"
-    assert all(abs(a - b) < 1e-9 for a, b in zip(dp.price_buy.data, dp.price_sell.data))
 
 
 def test_the_app_chart_lands_as_all_in_and_market_price(monkeypatch):
@@ -310,12 +313,15 @@ def test_prices_under_the_old_root_are_not_read(monkeypatch):
     start = datetime.now(tz).replace(minute=0, second=0, microsecond=0)
     prices = [{"start_date": (start + timedelta(minutes=15 * k)).isoformat(),
                "price_tax_included": {"amount": 2562524}, "price_tax_excluded": {"amount": 1454043}} for k in range(8)]
-    dp, _ = _fetch(monkeypatch, {"chart": {"series": {"prices": prices}}})
-    assert all(abs(a - b) < 1e-9 for a, b in zip(dp.price_buy.data, dp.price_sell.data))
+    with pytest.raises(ProviderError, match="no real prices"):
+        _fetch(monkeypatch, {"chart": {"series": {"prices": prices}}})
 
 
 def test_the_chart_call_carries_the_bearer_token(monkeypatch):
-    dp, session = _fetch(monkeypatch, {"data": {"chart": {"series": {"prices": []}}}})
+    payload = {"data": {"chart": {"series": {"prices": []}}}}
+    session = _GetSession(payload)
+    with pytest.raises(ProviderError, match="no real prices"):  # an empty chart carries no price to map on the forecast
+        _fetch(monkeypatch, payload, session)
     assert session.headers.get("Authorization") == "Bearer AT"
 
 

@@ -59,7 +59,7 @@ class OctopusProvider(Provider):
         # each forecast period of a dynamic tariff, else the current rate over the whole horizon (slot 12 = the quarter containing now)
         base = int(now.timestamp()) // 900 * 900 - 12 * 900
         periods = agreement.get("unitRateForecast") or [{"unitRateInformation": agreement["unitRateInformation"]}]
-        tail, delta_sum, n = 12, 0.0, 0
+        tail = 12
         try:
             for period in periods:
                 day = _quarters(period["unitRateInformation"])
@@ -68,15 +68,10 @@ class OctopusProvider(Provider):
                 for slot in range(max(0, start), min(buy.size, end)):
                     local = datetime.fromtimestamp(base + slot * 900, now.tzinfo)
                     buy[slot] = day[local.hour * 4 + local.minute // 15]
-                    delta_sum += buy[slot] - sell[slot]
-                    n += 1
                     tail = max(tail, slot + 1)
         except (KeyError, TypeError, ValueError) as err:
             raise ProviderError(f"Octopus rates malformed: {err}") from err
 
-        # forecast tail past the periods: real day's intraday shape plus the average buy-spot delta; feed-in from the country's export tariff
-        self.extend_tail(sell, tail, base, "sell")
-        buy[tail:] = sell[tail:] + (delta_sum / n if n else 0.0)
         sell[12:] = sell[12:] * self.export_factor + self.export_markup
         self.extend_buy(buy, sell, tail, base)
         return buy, sell

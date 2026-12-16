@@ -62,6 +62,7 @@ async def _stub_base(self, dynamic_price, now):
     self.vat, self.export_factor, self.export_markup = 19.0, 0.0, 0.077
     self.tou = np.zeros(7 * 96)
     self.last_fetch = now
+    self.curve = np.full(7 * 96, 0.10)  # the bare curve the base keeps for the tail
     return np.full(7 * 96, 0.10), np.full(7 * 96, 0.10)
 
 

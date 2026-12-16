@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from custom_components.zenmaster.solver import dynamicprice as dp
-import custom_components.zenmaster.solver.dynamicprice as dynamicprice
 from custom_components.zenmaster.solver.dynamicprices import (
     energycharts,
     frank,
@@ -98,6 +97,7 @@ async def _stub_base(self, dynamic_price, now):
     self.zone = "NL"
     self.tou = np.zeros(dynamic_price.price_buy.data.size)  # no time-of-use grid fee in NL
     self.last_fetch = now
+    self.curve = np.full(SIZE, RAW)  # the bare curve the base keeps for the tail
     return np.full(SIZE, RAW), np.full(SIZE, RAW)
 
 
@@ -155,7 +155,8 @@ def test_frank(monkeypatch):
     assert buy[12] == pytest.approx(0.38)   # 0.20 + 0.04 + 0.02 + 0.12
     assert buy[16] == pytest.approx(0.50)   # 0.30 + 0.06 + 0.02 + 0.12
     assert sell[12] == pytest.approx(0.20) and sell[16] == pytest.approx(0.30)
-    assert buy[20] == pytest.approx(RAW * 1.21 + 0.02 + 0.12)   # tail: market plus VAT, then the last sourcing + etx, as the real rows
+    assert buy[20] == pytest.approx(0.44)   # tail, a quarter without a known price: the curve plus the mean delta, here the mean of the two known prices
+    assert buy[12 + 96] == pytest.approx(0.38) and buy[16 + 96] == pytest.approx(0.50)   # the same quarter a day on: the curve plus that quarter's own delta
     assert buy[0] == pytest.approx(RAW) and buy[11] == pytest.approx(RAW)   # first 12 untouched
 
 
@@ -170,7 +171,7 @@ def test_energycharts(monkeypatch):
     assert buy[12] == pytest.approx((0.10 + 0.09) * 1.21)   # step 4, w = 0.10, markup 0.09, VAT
     assert buy[16] == pytest.approx((0.20 + 0.09) * 1.21)
     assert sell[12] == pytest.approx(0.10) and sell[16] == pytest.approx(0.20)
-    assert buy[20] == pytest.approx((RAW + 0.09) * 1.21)   # tail overlay
+    assert buy[20] == pytest.approx((RAW + 0.14) * 1.21)   # tail: the curve plus the mean of the deltas 0.09 and 0.19, then VAT
     assert buy[0] == pytest.approx(RAW) and buy[11] == pytest.approx(RAW)
 
 
@@ -188,8 +189,8 @@ def test_tibber(monkeypatch):
     buy, sell = o.price_buy.data, o.price_sell.data
     assert buy[12] == pytest.approx(0.30) and sell[12] == pytest.approx(0.18)
     assert buy[16] == pytest.approx(0.40) and sell[16] == pytest.approx(0.25)
-    delta = ((0.30 - 0.18) * 4 + (0.40 - 0.25) * 4) / 8
-    assert buy[20] == pytest.approx(RAW + delta)   # tail = sell + mean(buy - sell)
+    assert buy[20] == pytest.approx(0.35)   # tail: the curve plus the mean delta without VAT, then VAT
+    assert buy[12 + 96] == pytest.approx(0.30) and buy[16 + 96] == pytest.approx(0.40)   # the same quarter a day on
     assert buy[0] == pytest.approx(RAW) and buy[11] == pytest.approx(RAW)
 
 
@@ -209,8 +210,7 @@ def test_nomos(monkeypatch):
     buy, sell = o.price_buy.data, o.price_sell.data
     assert buy[12] == pytest.approx(0.30) and sell[12] == pytest.approx(0.18)
     assert buy[16] == pytest.approx(0.40) and sell[16] == pytest.approx(0.25)
-    delta = ((0.30 - 0.18) * 4 + (0.40 - 0.25) * 4) / 8
-    assert buy[20] == pytest.approx(RAW + delta)   # tail = spot + mean(buy - spot)
+    assert buy[20] == pytest.approx(0.35)   # tail: the curve plus the mean delta without VAT, then VAT
     assert buy[0] == pytest.approx(RAW) and buy[11] == pytest.approx(RAW)
 
 
@@ -233,11 +233,42 @@ def test_zonneplan(monkeypatch):
     now_hour = NOW.astimezone(ZoneInfo("Europe/Amsterdam")).hour
     assert buy[12] == pytest.approx((now_hour + 1) / 100.0) and sell[12] == pytest.approx(0.05)   # slot 12 = the hour containing now
     assert buy[0] == pytest.approx((now_hour - 2) / 100.0)   # history slots get the real past prices (3h back)
-    placed = range(now_hour - 3, 24)   # base = now - 3h, so those hours land in [0, size)
-    delta = sum((h + 1) / 100.0 - 0.05 for h in placed) / len(placed)
     tail = (23 - (now_hour - 3)) * 4 + 1   # first slot after the last placed row (one quarter each)
-    assert sell[tail] == pytest.approx(sell[tail - 1], abs=0.01)  # the junction fades out of the last real wholesale
-    assert buy[tail + dynamicprice._JUNCTION_SLOTS] == pytest.approx(RAW + delta)  # extrapolated level past the fade
+    assert buy[12 + 96] == pytest.approx((now_hour + 1) / 100.0)   # the same quarter a day on keeps its own delta
+    assert sell[tail] == pytest.approx(RAW)   # the feed-in tail is the curve itself
+
+
+def test_the_tail_is_the_curve_plus_the_known_delta_per_quarter_then_vat():
+    # per quarter of the day: the known price without VAT over the curve, carried seven days on, then VAT; the latest known day wins
+    p, base = Provider(), int(NOW.timestamp()) // 900 * 900 - 12 * 900
+    p.vat, p.curve = 21.0, 0.10 + 0.05 * np.sin(np.arange(SIZE) / 7.0)
+    tail = 12 + 96 + 40  # the rest of today and tomorrow are known
+    tariff = 0.09 + 0.02 * (np.arange(SIZE) % 96 < 30) + 0.01 * (np.arange(SIZE) >= 12 + 96)  # a fee by quarter of the day, a cent more on the second day
+    buy = p.curve.copy()
+    buy[12:tail] = (p.curve[12:tail] + tariff[12:tail]) * 1.21
+    p.extend_buy(buy, p.curve.copy(), tail, base)
+    assert p.known_until == base + tail * 900
+    quarter = (np.arange(SIZE) + base // 900) % 96
+    for slot in (tail, tail + 50, tail + 96, SIZE - 1):
+        latest = max(s for s in range(12, tail) if quarter[s] == quarter[slot])  # the last known slot of that quarter
+        assert buy[slot] == pytest.approx((p.curve[slot] + tariff[latest]) * 1.21)
+
+
+def test_before_the_market_publishes_a_quarter_without_a_known_price_gets_the_mean_delta():
+    p, base = Provider(), int(NOW.timestamp()) // 900 * 900 - 12 * 900
+    p.vat, p.curve = 21.0, np.full(SIZE, 0.10)
+    tail, buy = 12 + 36, np.full(SIZE, 0.10)  # nine hours known
+    buy[12:30], buy[30:tail] = (0.10 + 0.08) * 1.21, (0.10 + 0.12) * 1.21
+    p.extend_buy(buy, p.curve.copy(), tail, base)
+    assert buy[tail] == pytest.approx((0.10 + 0.10) * 1.21)   # no known price for this quarter: the mean of the deltas 0.08 and 0.12
+    assert buy[12 + 96] == pytest.approx((0.10 + 0.08) * 1.21) and buy[30 + 96] == pytest.approx((0.10 + 0.12) * 1.21)
+
+
+def test_without_a_real_price_the_refresh_fails_and_the_last_prices_stay():
+    p = Provider()
+    p.vat, p.curve = 21.0, np.full(SIZE, 0.10)
+    with pytest.raises(ProviderError):
+        p.extend_buy(np.full(SIZE, 0.10), np.full(SIZE, 0.10), 12, 0)
 
 
 def test_nextenergy(monkeypatch):
