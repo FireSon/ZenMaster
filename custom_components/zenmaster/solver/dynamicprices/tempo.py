@@ -26,7 +26,7 @@ class TempoProvider(Provider):
 
         # each quarter of a published colour day at its off-peak or peak rate (slot 12 = the quarter containing now)
         base = int(now.timestamp()) // 900 * 900 - 12 * 900
-        tail, delta_sum, n = 12, 0.0, 0
+        tail = 12
         try:
             colours = {d["dateJour"]: _COLOURS[d["codeJour"] - 1] for d in days if d["codeJour"]}
             blue, white = ({rate: float(tariffs[c + rate]) for rate in ("HC", "HP")} for c in _COLOURS[:2])
@@ -35,19 +35,14 @@ class TempoProvider(Provider):
                 if not (colour := colours.get(day.isoformat())):
                     continue
                 buy[slot] = float(tariffs[colour + rate])
-                delta_sum += buy[slot] - sell[slot]
-                n += 1
                 tail = max(tail, slot + 1)
         except (KeyError, IndexError, TypeError, ValueError) as err:
             raise ProviderError(f"Tempo data malformed: {err}") from err
 
-        # forecast tail past the published colours: real day's intraday shape plus the average buy-spot delta; feed-in from the country's export tariff
-        self.extend_tail(sell, tail, base, "sell")
-        buy[tail:] = sell[tail:] + (delta_sum / n if n else 0.0)
         sell[12:] = sell[12:] * self.export_factor + self.export_markup
         self.extend_buy(buy, sell, tail, base)
 
-        # the shaped tail within the Tempo rules, after the cross-fade so it holds: Sunday is always blue, Saturday and a weekday from April to October never red
+        # the tail within the Tempo rules: Sunday is always blue, Saturday and a weekday from April to October never red
         for slot in range(tail, buy.size):
             day, rate = _quarter(datetime.fromtimestamp(base + slot * 900, now.tzinfo), spans)
             if day.weekday() == 6:

@@ -39,7 +39,7 @@ class ZonneplanProvider(Provider):
         buy, sell = await super().fetch(dynamic_price, now)  # raw wholesale forecast in working copies
         size = buy.size
         base = int(now.timestamp()) // 900 * 900 - 12 * 900  # slot 12 = the quarter containing now
-        tail, delta_sum, n = 12, 0.0, 0
+        tail = 12
         # the app serves both resolutions on the same chart endpoint; prefer the finer one
         for chart, span in (("electricity-quarter-hourly", 1), ("electricity-hourly", 4)):
             prices = await self._chart(dynamic_price, chart)
@@ -57,14 +57,9 @@ class ZonneplanProvider(Provider):
                     slot = idx + q
                     if 0 <= slot < size:
                         buy[slot], sell[slot] = all_in, market
-                        delta_sum += all_in - market
-                        n += 1
                         tail = max(tail, slot + 1)
             break
 
-        # forecast tail: real day's intraday shape, then extend with the average buy-sell delta
-        self.extend_tail(sell, tail, base, "sell")
-        buy[tail:] = sell[tail:] + (delta_sum / n if n else 0.0)
         self.extend_buy(buy, sell, tail, base)
         return buy, sell
 

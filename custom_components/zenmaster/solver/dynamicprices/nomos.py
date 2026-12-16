@@ -38,11 +38,11 @@ class NomosProvider(Provider):
         except (KeyError, TypeError) as err:
             raise ProviderError(f"NOMOS payload malformed: {err}") from err
 
-        # every item in ct/kWh incl. VAT: the total is the buy price, its electricity share the spot that shapes the tail
+        # every item in ct/kWh incl. VAT: the total is the buy price, its electricity share the spot
         size = buy.size
         step = 1 if price.get("resolution") == "15min" else 4
         base = int(now.timestamp()) // 900 * 900 - 12 * 900  # slot 12 = the quarter containing now
-        tail, delta_sum, n = 12, 0.0, 0
+        tail = 12
         for item in price.get("items") or []:
             try:
                 if item["amount"] is None:
@@ -58,13 +58,8 @@ class NomosProvider(Provider):
                     buy[slot] = total
                     if energy is not None:
                         sell[slot] = float(energy) / 100.0
-                    delta_sum += total - sell[slot]
-                    n += 1
                     tail = max(tail, slot + 1)
 
-        # forecast tail: real day's intraday shape, then extend with the average buy-spot delta; feed-in from the country's export tariff
-        self.extend_tail(sell, tail, base, "sell")
-        buy[tail:] = sell[tail:] + (delta_sum / n if n else 0.0)
         sell[12:] = sell[12:] * self.export_factor + self.export_markup
         self.extend_buy(buy, sell, tail, base)
         return buy, sell

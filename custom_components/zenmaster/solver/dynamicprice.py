@@ -5,36 +5,22 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
 from homeassistant.components import persistent_notification
 
 import numpy as np
 from aiohttp import ClientError, ClientTimeout
-from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .solver import LpSolver, SolverEntry
 from ..config import ConfigField
-from ..const import DOMAIN, OPEN_METEO_URL, PANEL_TITLE, stat_to_time
+from ..const import DOMAIN, PANEL_TITLE
 
 _LOGGER = logging.getLogger(__name__)
 _EPEX_URL = "https://epexpredictor.batzill.com/prices_short"  # EpexPredictor (b3nn0): indicative 7-day curve
 _HTTP_TIMEOUT = ClientTimeout(total=15)
-_FIT_WINDOWS = (10, 14, 21)  # candidate rolling fit windows in days; the best recent scorer wins
-_FIT_SCORE_DAYS = 3  # most recent days held back to pick the window
-_FIT_MIN_HOURS = 168  # below this much price history the fitted shape is not used
-_JUNCTION_SLOTS = 8  # cross-fade out of the last real price over these slots
-
-
-def _price_design(hours, weekend, sol, wind):
-    cols = [np.ones(len(hours))]
-    for n in (1, 2, 3):
-        cols += [np.sin(2 * np.pi * n * hours / 24), np.cos(2 * np.pi * n * hours / 24)]
-    cols += [weekend, sol / 1000.0, wind / 10.0]
-    return np.vstack(cols).T
 
 
 def _offpeak_spans(text: str) -> list[tuple[int, int]] | None:
@@ -244,173 +230,24 @@ class Provider:
         self.last_fetch = None  # actual datetime of the last completed refresh
         self.known_until = 0  # epoch where the real prices end; 0 = none are real, the whole curve is indicative (NextEnergy)
         self.publish = time(13, 0)  # market publish time of the day-ahead prices
-        self._coef: dict[str, np.ndarray] = {}  # fitted shape model per series, empty while there is too little history
-        self._weather = {}  # hour timestamp -> (irradiance, wind), covers history and the tail
-        self._tz = None  # local zone of the fit, so the tail uses the same hour-of-day
 
     def init(self, dynamic_price: DynamicPrice):
         pass
-
-    def extend_tail(self, wholesale: np.ndarray, tail: int, base_ts: int, key: str = "sell") -> None:
-        # Rebuild the forecast tail as (indicative level per day) x (intraday shape). The shape comes
-        # from the fitted weather+calendar model when there is enough history, otherwise from the real
-        # day-ahead's own per-quarter profile. Keeping the level per day preserves the indicative
-        # forecast's day-to-day contrast, which is what the battery plans its arbitrage on.
-        size = len(wholesale)
-        if tail <= 12 or tail >= size:
-            return
-        q0 = (base_ts // 900) % 96  # quarter-of-day at slot 0
-        n = size - tail
-        shape, mask = None, np.ones(n, dtype=bool)
-
-        coef = self._coef.get(key)
-        if coef is not None and self._weather and self._tz is not None:
-            hours, weekend, sol, wind = np.empty(n), np.empty(n), np.empty(n), np.empty(n)
-            for i in range(n):
-                ts = base_ts + (tail + i) * 900
-                local = datetime.fromtimestamp(ts, self._tz)
-                hours[i] = local.hour + local.minute / 60.0
-                weekend[i] = 1.0 if local.weekday() >= 5 else 0.0
-                sol[i], wind[i] = self._weather.get(ts // 3600 * 3600, (0.0, 0.0))
-            shape = _price_design(hours, weekend, sol, wind) @ coef
-
-        if shape is None:
-            sums, cnt = np.zeros(96), np.zeros(96)
-            for s in range(12, tail):
-                q = (q0 + s) % 96
-                sums[q] += wholesale[s]
-                cnt[q] += 1
-            covered = cnt > 0
-            if int(covered.sum()) < 24:  # needs a full day of real samples to infer a profile
-                return
-            profile = np.ones(96)
-            profile[covered] = sums[covered] / cnt[covered]
-            mean = profile[covered].mean()
-            if mean <= 0:
-                return
-            profile[covered] /= mean
-            quarters = np.array([(q0 + tail + i) % 96 for i in range(n)])
-            shape = profile[quarters]
-            mask = covered[quarters]  # a quarter-of-day with no real sample keeps its indicative value
-
-        # per tail day: hold the indicative level, impose the shape. The level comes from the slots the
-        # indicative curve actually filled, so a block it did not reach cannot drag the level down.
-        for start in range(tail, size, 96):
-            block = wholesale[start : start + 96]
-            lo = start - tail
-            take = mask[lo : lo + len(block)]
-            usable = block[block > 0]
-            segment = shape[lo : lo + len(block)]
-            if not len(usable) or not take.any():
-                continue
-            span = float(segment[take].mean())
-            if span <= 0:
-                continue
-            block[take] = float(usable.mean()) * segment[take] / span
-
-        # cross-fade out of the last real price: the junction is the one place a step is visible
-        last = float(wholesale[tail - 1])
-        for i in range(min(_JUNCTION_SLOTS, n)):
-            w = (i + 1) / (_JUNCTION_SLOTS + 1)
-            wholesale[tail + i] = last * (1 - w) + float(wholesale[tail + i]) * w
-
-    async def fit_shape_model(self, dynamic_price: DynamicPrice, now: datetime) -> None:
-        # Fit every published price series on its own recorded history: price ~ hour-of-day + weekend +
-        # solar + wind. Of the candidate windows the one with the lowest error on the most recent days
-        # wins, so the length follows the season. Net metering, a market-linked export tariff and a
-        # fixed one all follow from the recorded data, so there is no branch per provider here.
-        self._coef, self._weather, self._tz = {}, {}, now.tzinfo
-        if dynamic_price.hass is None or now.tzinfo is None:
-            return
-        ids = dynamic_price.price_entities
-        if not ids:
-            return
-        # the hourly price history of every series, long enough for the longest window plus the score days
-        span = max(_FIT_WINDOWS) + _FIT_SCORE_DAYS
-        if not (history := await self.price_history(dynamic_price, now, span, ids)):
-            _LOGGER.info("price shape model: not enough history yet, keeping the day-shape method")
-            return
-
-        params = {"latitude": dynamic_price.lat, "longitude": dynamic_price.lon, "timezone": "UTC",
-                  "hourly": "direct_normal_irradiance,diffuse_radiation,wind_speed_10m",
-                  "past_days": span + 1, "forecast_days": 8}
-        try:
-            session = async_get_clientsession(dynamic_price.hass)  # HA's shared session, never closed here
-            async with session.get(OPEN_METEO_URL,params=params, timeout=ClientTimeout(total=40)) as resp:
-                resp.raise_for_status()
-                hourly = (await resp.json())["hourly"]
-        except (ClientError, asyncio.TimeoutError, KeyError) as err:
-            _LOGGER.warning("price shape model, meteo fetch: %s", err)
-            return
-        for i, stamp in enumerate(hourly["time"]):
-            ts = int(datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc).timestamp())
-            dni = hourly["direct_normal_irradiance"][i] or 0.0
-            dhi = hourly["diffuse_radiation"][i] or 0.0
-            self._weather[ts] = (dni + dhi, hourly["wind_speed_10m"][i] or 0.0)
-        self.fit_windows(history, now)
-
-    async def price_history(self, dynamic_price: DynamicPrice, now: datetime, span: int, ids: dict) -> dict:
-        # per series its hourly means over the span, keyed on the hour; a series with too few hours is left out
-        stats = await get_instance(dynamic_price.hass).async_add_executor_job(
-            statistics_during_period, dynamic_price.hass, now - timedelta(days=span), now, set(ids.values()), "hour", None, {"mean"}
-        )
-        history = {}
-        for key, entity in ids.items():
-            hours = {}
-            for row in stats.get(entity, []):
-                mean, st = row.get("mean"), row.get("start")
-                if mean is None or st is None:
-                    continue
-                ts = int(stat_to_time(st).timestamp())
-                hours[ts // 3600 * 3600] = float(mean)
-            if len(hours) >= _FIT_MIN_HOURS:
-                history[key] = hours
-        return history
-
-    def fit_windows(self, history: dict, now: datetime) -> None:
-        # per series: score every candidate window on the most recent days, then refit the winner up to now
-        score_from = int(now.timestamp()) - _FIT_SCORE_DAYS * 86400
-        for key, price in history.items():
-            stamps = sorted(ts for ts in price if ts in self._weather)
-            if len(stamps) < _FIT_MIN_HOURS:
-                continue
-            y = np.array([price[t] for t in stamps])
-            local = [datetime.fromtimestamp(t, now.tzinfo) for t in stamps]
-            design = _price_design(
-                np.array([d.hour for d in local], dtype=float),
-                np.array([1.0 if d.weekday() >= 5 else 0.0 for d in local]),
-                np.array([self._weather[t][0] for t in stamps]),
-                np.array([self._weather[t][1] for t in stamps]),
-            )
-            test = np.array([t >= score_from for t in stamps])
-            if int(test.sum()) < 24 or int((~test).sum()) < 48:
-                continue
-            best, chosen = None, 0
-            for window in _FIT_WINDOWS:
-                train = np.array([score_from - window * 86400 <= t < score_from for t in stamps])
-                if int(train.sum()) < window * 18:
-                    continue
-                coef, *_ = np.linalg.lstsq(design[train], y[train], rcond=None)
-                error = float(np.abs(y[test] - design[test] @ coef).mean())
-                if best is None or error < best:
-                    best, chosen = error, window
-            if best is None:
-                continue
-            # refit the winning window on everything up to now, so the newest days are in the model too
-            train = np.array([int(now.timestamp()) - chosen * 86400 <= t for t in stamps])
-            coef, *_ = np.linalg.lstsq(design[train], y[train], rcond=None)
-            self._coef[key] = coef
-            _LOGGER.info("price shape model %s: window %d days, MAE %.4f on the last %d days, %d fit hours",
-                         key, chosen, best, _FIT_SCORE_DAYS, int(train.sum()))
 
     def complete(self, now: datetime) -> bool:
         # the real prices run through tomorrow, or the provider has none at all
         return not self.known_until or self.known_until >= datetime.combine(now.date() + timedelta(days=2), time(0), now.tzinfo).timestamp()
 
     def extend_buy(self, buy: np.ndarray, sell: np.ndarray, tail: int, base_ts: int) -> None:
-        self.known_until = base_ts + tail * 900  # the real prices end here, past this the shape model fills in
-        # the buy tail already carries the level the provider derived; give it its own fitted shape
-        self.extend_tail(buy, tail, base_ts, "buy")
+        self.known_until = base_ts + tail * 900  # the real prices end here, past this the forecast runs
+        if tail <= 12:
+            raise ProviderError("no real prices to map on the forecast")
+        # per quarter of the day the known price without VAT over the curve; the latest day wins, a quarter without a known price gets the mean
+        vat, quarter = 1 + self.vat / 100.0, (np.arange(buy.size) + base_ts // 900) % 96
+        delta = np.full(96, np.nan)
+        delta[quarter[12:tail]] = buy[12:tail] / vat - self.curve[12:tail]
+        # the forecast plus that delta, seven days on, then the VAT
+        buy[tail:] = (self.curve[tail:] + np.where(np.isnan(delta), np.nanmean(delta), delta)[quarter[tail:]]) * vat
 
     def fill_spot(self, buy: np.ndarray, sell: np.ndarray, now: datetime, points) -> tuple[np.ndarray, np.ndarray]:
         # the day-ahead points (start in unix s, quarters long, EUR/MWh) into buy and sell, then the forecast tail behind them
@@ -427,9 +264,6 @@ class Provider:
                     sell[slot] = w
                     tail = max(tail, slot + 1)
 
-        # forecast tail beyond the day-ahead window (real day's intraday shape); slots 0..11 untouched
-        self.extend_tail(sell, tail, base, "sell")
-        buy[tail:] = (sell[tail:] * self.import_factor + markup + self.tou[tail:]) * vat
         sell[12:] = sell[12:] * self.export_factor + self.export_markup  # the feed-in price; buy above was built on the bare spot
         self.extend_buy(buy, sell, tail, base)
         return buy, sell
@@ -456,8 +290,6 @@ class Provider:
         self.export_markup = pick("export_markup")
         self.publish = time.fromisoformat(entry.get("publish", land.get("publish", "13:00")))
 
-        await self.fit_shape_model(dynamic_price, now)
-
         # fetch EpexPredictor's indicative 7-day wholesale curve, from now
         size = dynamic_price.price_buy.data.size
         params = {"country": country, "surcharge": 0, "taxPercent": 0, "evaluation": "false",
@@ -476,6 +308,7 @@ class Provider:
             idx = (int(ts) - base) // 900
             if val is not None and 0 <= idx < size:
                 buy[idx] = sell[idx] = val
+        self.curve = buy.copy()  # the bare curve: the real market price where it is known, the forecast after it
 
         # a time-of-use grid fee (FR TURPE): off-peak in the address's hours, else peak, winter or summer by month; zero elsewhere
         self.tou = np.zeros(size)

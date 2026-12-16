@@ -62,6 +62,7 @@ async def _stub_base(self, dynamic_price, now):
     self.import_markup, self.energy_tax, self.vat, self.fixed_cost_per_day, self.zone = 0.0, 0.09, 21.0, 0.0, "NL"
     self.tou = np.zeros(7 * 96)
     self.last_fetch = now
+    self.curve = np.full(7 * 96, 0.10)  # the bare curve the base keeps for the tail
     return np.full(7 * 96, 0.10), np.full(7 * 96, 0.10)
 
 
