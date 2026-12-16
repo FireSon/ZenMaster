@@ -108,6 +108,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.soc_max_user = 0.0  # the user's soc_max while a calibration holds the device's own limit at 100 %
         self.calibrating = False  # out of the fleet and charging on to 100 %
         self.reading = False  # the measured power is being asked for after a command
+        self.read_timer: asyncio.TimerHandle | None = None  # the next read, cancelled on unload
         self.rounds = 0  # rounds of the device loop since the last watch
         self.device_queue: asyncio.Queue[tuple[Command, Any]] = asyncio.Queue()
         self.device_task = asyncio.get_running_loop().create_task(self.device_loop())
@@ -115,6 +116,8 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
     def unload(self) -> None:
         if self.device_task is not None:
             self.device_task.cancel()
+        if self.read_timer is not None:
+            self.read_timer.cancel()
         self._ble_close()
 
     def watch(self) -> None:
@@ -247,7 +250,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.mqtt_publish("properties/read", {"properties": ["outputHomePower", "gridInputPower"]})
         self.reading = not self.power_reached(time.time())
         if self.reading:
-            self.hass.loop.call_later(1, self.mqtt_read)
+            self.read_timer = self.hass.loop.call_later(1, self.mqtt_read)
 
     def entity_write(self, entity, value):
         self.properties_write({entity.vendor_id: value})
@@ -304,7 +307,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             # over the broker the device reports on its own clock: ask for the measured power until it is in
             if not self.reading and hasattr(self.hass.loop, "call_later"):
                 self.reading = True
-                self.hass.loop.call_later(1, self.mqtt_read)
+                self.read_timer = self.hass.loop.call_later(1, self.mqtt_read)
         elif self.connection != ConnectionType.OFFLINE:
             self.device_queue.put_nowait((Command.POWER, _limits(watts)))
         else:
