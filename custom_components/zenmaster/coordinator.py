@@ -219,9 +219,13 @@ class Coordinator:
         for sid, sub in self.entry.subentries.items():
             if sid in built or (driver := self.drivers.get(sub.subentry_type)) is None:
                 continue
+            # storing the name runs this method again through the update listener, and that run builds the device: the name first, then the list as it is now
+            name = self.stable_name(sub)
+            if any(d.subentry_id == sid for d in self.devices):
+                continue
             # a device that cannot be built is skipped: one bad subentry must not keep the rest from starting
             try:
-                device = driver.init_device(sid, self.stable_name(sub), dict(sub.data))
+                device = driver.init_device(sid, name, dict(sub.data))
             except Exception:
                 _LOGGER.exception("%s: %s not built", driver.manufacturer, sub.title)
                 continue
