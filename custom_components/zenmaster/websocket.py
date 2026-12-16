@@ -175,7 +175,7 @@ async def ws_save_schema(hass, connection, msg):
         hass.async_create_task(coord.prices.authorise(hass, otp))  # the code rides along with this save and is never stored
     if device is coord.distribution:
         coord.log.use(coord.distribution.log_level)  # the level chosen on the settings card counts at once
-    if device is coord.distribution and coord.distribution.p1_device:
+    if device is coord.distribution and (coord.distribution.p1_device or coord.distribution.p1_source != "auto"):
         coord._track_p1(coord.distribution.p1_device)  # a different P1 meter is read from now on
     # one phase: every battery and consumer goes to L1 now, not at the next nightly detection
     if device is coord.distribution and coord.distribution.phases == 1:
