@@ -15,6 +15,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.components.number import NumberMode
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
@@ -202,6 +203,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         HaNumber(self, "soc_min", "minSoc", uom="%", minimum=0, maximum=100, factor=0.1, restore=True)
         HaNumber(self, "soc_max", "socSet", uom="%", minimum=0, maximum=100, factor=0.1, restore=True)
         HaSensor(self, "soc_limit", "socLimit", state_class="measurement")
+        HaSensor(self, "next_calibration", device_class="timestamp", category=EntityCategory.DIAGNOSTIC)
         self.soc_keep = HaSensor(self, "soc_max_user", uom="%", restore=True)
         # the device's own limits, for automations while the distribution is off; the range follows the app limits below
         HaNumber(self, "output_limit", "outputLimit", uom="W", minimum=0, maximum=800, mode=NumberMode.SLIDER)
@@ -339,6 +341,12 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             return 0
         return max(0, min(CALIBRATE_DAYS, int((time.time() - self.full_at) / 86400)) - CALIBRATE_FROM)
 
+    def full(self, at: float) -> None:
+        # the last time it was full and the calibration due 30 days later, to the hour; 0 is no 100 % in the recorder, which leaves the sensor empty
+        self.full_at = at
+        if at:
+            self.entities["next_calibration"].update_value(dt_util.utc_from_timestamp(at + CALIBRATE_DAYS * 86400).replace(minute=0, second=0, microsecond=0))
+
     def full_read(self) -> float:
         # the last day in the recorder on which the SoC reached 100 %, 0 when there is none; runs on the recorder's thread
         soc = self.entities["soc"].entity_id
@@ -430,7 +438,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             elif k in ["chargeLimit", "chargeMaxLimit"]:
                 self.entities["input_limit"].update_range(0, v)
             elif k == "electricLevel" and v >= 100:
-                self.full_at = now
+                self.full(now)
             elif k in ["minSoc", "socSet", "socLimit"]:
                 # reorder the devices based on capacity
                 if self.on_invalidate:
@@ -443,7 +451,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         state = self.state  # the status at the end of the previous round
         # the last 100 % from the recorder, once; a read that fails leaves the calibration off and the loop running
         try:
-            self.full_at = await get_instance(self.hass).async_add_executor_job(self.full_read)
+            self.full(await get_instance(self.hass).async_add_executor_job(self.full_read))
         except Exception:
             _LOGGER.exception("calibration %s", self.device_id)
         while True:
