@@ -15,6 +15,7 @@ from custom_components.zenmaster.binary_sensor import HaBinarySensor
 from custom_components.zenmaster.number import HaNumber
 from custom_components.zenmaster.device import DeviceState
 from custom_components.zenmaster.sensor import HaSensor
+from custom_components.zenmaster.zendure.battery import ZendureBattery
 from custom_components.zenmaster.zendure.device import Command, ConnectionType
 from custom_components.zenmaster.zendure.solarflow import ZendureHyper, ZendureSolarFlow, _limits
 from custom_components.zenmaster.zendure.driver import ZendureDriver
@@ -950,5 +951,24 @@ def test_off_grid_device_survives_a_restart() -> None:
         d.off_grid_device = "ev_device"
         again = ZendureSolarFlow(fake_hass(), None, None, "SF2400_D9", d.subentry_data(), "SF2400 AC", 2400, -2400)
         assert again.off_grid_device == "ev_device"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("product", ["SolarFlow 4000 Mix AC+", "SolarFlow 3000 Mix AC+"])
+def test_a_pack_known_only_by_its_pack_type_waits_for_it(product: str) -> None:
+    # a delta report right after a reload leaves packType out: the B serial under an SF4000 is the I8000 or an AB1000S, so the pack waits for the full report instead of landing as a 0.96 kWh AB1000S
+    async def scenario() -> None:
+        sn, model, kwh = "BO4X12345678", "I8000", 8.0
+        d = make_device(product)
+        d.on_invalidate = lambda: None  # the distribution sets it in a running integration
+        d.update_properties({"packData": [{"sn": sn, "socLevel": 40}]}, time.time())
+        assert sn not in d.batteries and sn not in ZendureBattery._registry and d.kwh == 0.0
+        d.update_properties({"packData": [{"sn": sn, "packType": 70, "socLevel": 40}]}, time.time())
+        assert (d.batteries[sn].model, d.batteries[sn].kWh, d.kwh) == (model, kwh, kwh)
+        d.update_properties({"packData": [{"sn": sn, "socLevel": 41}]}, time.time())  # once created, later deltas without packType keep it
+        assert (d.batteries[sn].model, d.kwh) == (model, kwh)
+        d.unload()
+        ZendureBattery._registry.clear()
 
     asyncio.run(scenario())
