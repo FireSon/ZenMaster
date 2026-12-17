@@ -224,7 +224,7 @@ class DeyeInverter(DistributionDevice):
             else:
                 # on its own CT: Load First, and Time of Use on, since with the grid present the battery only discharges under it (Deye manual);
                 # every program without grid charge, its SOC the floor and its power the rated power
-                bypass = mode == DistributionMode.SMART_DISCHARGING
+                bypass = mode in (DistributionMode.SMART_DISCHARGING, DistributionMode.SMART_PASSTHROUGH)
                 wanted = {
                     ENERGY_PATTERN: LOAD_FIRST, WORK_MODE: ZERO_EXPORT_CT, TOU: TOU_WEEK, GRID_CHARGE: 0, SOLAR_SELL: 1 if bypass else held[SOLAR_SELL],
                     CHARGE_A: 0 if bypass else charge, DISCHARGE_A: 0 if mode in (DistributionMode.SMART_CHARGING, DistributionMode.STORE_SOLAR) else discharge,

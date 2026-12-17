@@ -522,6 +522,7 @@
           "smart_discharging": "Smart discharging",
           "smart_charging": "Smart charging",
           "store_solar": "Store solar",
+          "smart_passthrough": "Smart passthrough",
           "individual": "Individual"
         }
       },

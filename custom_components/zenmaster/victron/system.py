@@ -185,7 +185,7 @@ class VictronSystem(DistributionDevice):
         return {
             SETPOINT: 0, MIN_SOC: int(self.soc_min * 10),
             MAX_DISCHARGE: 0 if mode in (DistributionMode.SMART_CHARGING, DistributionMode.STORE_SOLAR) else OPEN,
-            MAX_CHARGE_A: 0 if mode == DistributionMode.SMART_DISCHARGING else OPEN,
+            MAX_CHARGE_A: 0 if mode in (DistributionMode.SMART_DISCHARGING, DistributionMode.SMART_PASSTHROUGH) else OPEN,
         }
 
     async def send(self, watts: int, mode: DistributionMode) -> None:
