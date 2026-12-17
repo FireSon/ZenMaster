@@ -97,3 +97,13 @@ def test_the_cost_has_the_stock() -> None:
     stock = sum((series[f"{battery.device_id}_soc"][11 + h] - series[f"{battery.device_id}_soc"][12]) * battery.kwh * (battery.soc_max - battery.soc_min) / 100 * terminal for battery in entries[3].distribution.devices)
     assert next(item for item in plan["explain"]["summary"] if item["code"] == "cost")["v"]["stock"] == round(stock, 2)
     assert "stock" not in next(item for item in live.plan()["explain"]["summary"] if item["code"] == "cost")["v"]
+
+
+def test_minimize_consumption_in_the_playground_takes_less_from_the_grid() -> None:
+    # the strategy as a value of the distribution: the playground plan takes less from the grid than the one without, and the live distribution keeps minimize cost
+    live, entries, now, hass = live_set()
+    h = live.horizon
+    plans = [asyncio.run(solve(live, entries, now, values)) for values in ({}, {"distribution": {"strategy": "consumption", "grid_weight": 1.0}})]
+    cost, consumption = (sum(by_id(plan)["grid_buy"][12:12 + h]) for plan in plans)
+    assert consumption < cost, f"cost {cost}, consumption {consumption}"
+    assert entries[3].distribution.strategy == "cost"

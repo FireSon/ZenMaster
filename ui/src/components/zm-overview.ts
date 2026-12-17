@@ -1,9 +1,9 @@
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, html, css, svg, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import { tokens } from '../tokens.js';
 import { api } from '../service/api.js';
-import type { PlayKnobs, Schema, Theme } from '../types.js';
+import type { PlayKnobs, PlayTotals, Schema, Theme } from '../types.js';
 import { chartColors, flowOption } from '../charts.js';
 import { chartData, consumerCards, explainDevice, nl } from '../derive.js';
 import { loadDay } from '../service/loader.js';
@@ -19,6 +19,7 @@ import './zm-manage.js';
 // per battery and per consumer on the chart's time axis. The plan view fills a row with its planning, the
 // tiles view with the device's readings; the name block on the left is the same in both.
 
+const SCENARIO_ICON = svg`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21.5h11.6a2 2 0 0 0 1.7-3L14 9V3M7 15h10"></path></svg>`;
 const LBL = 290;  // px: the name column, and the chart's left edge, so the rows and the plan share one time axis
 const RSP = 54;   // px: the price axis right of the chart, kept free on every row
 const NARROW = window.matchMedia('(max-width: 760px)');  // the phone: the chart and the rows scroll sideways under a narrow name column that stays put
@@ -52,9 +53,9 @@ export class ZmOverview extends LitElement {
   // the play mode of the plan view: the scenario's chart data beside d, its knobs, its amount and the reference's, and the error of the last run
   @property({ attribute: false }) play: any = null;
   @property({ type: Boolean }) playing = false;
-  @property({ attribute: false }) knobs: PlayKnobs = { batteries: true, rte: null, cents: 0 };
-  @property({ attribute: false }) scenEur: number | null = null;
-  @property({ attribute: false }) refEur: number | null = null;
+  @property({ attribute: false }) knobs: PlayKnobs = { batteries: true, rte: null, cents: 0, strategy: null, weight: null };
+  @property({ attribute: false }) scenTot: PlayTotals | null = null;
+  @property({ attribute: false }) nowTot: PlayTotals | null = null;
   @property() playErr = '';
 
   @state() private _pendingMode: string | null = null;  // the option just picked, until the entity confirms it
@@ -109,10 +110,13 @@ export class ZmOverview extends LitElement {
     try { await job(); } catch (e: any) { this._err = e?.message ?? String(e); }
   }
 
-  // previous, the day shown (a click goes back to today) and next, above the controls
+  // open or close the scenario; app runs it
+  private _togglePlay = () => this.dispatchEvent(new CustomEvent('zm-play', { bubbles: true, composed: true }));
+
+  // previous, the day shown (a click goes back to today), next, and the scenario, above the controls
   private _nav(inline: boolean) {
     const label = this._day ? new Date(this._day + 'T12:00').toLocaleDateString(this.hass?.locale?.language, { weekday: 'short', day: 'numeric', month: 'short' }) : t('ui.consumers.today', 'Vandaag');
-    return html`<div class="nav ${inline ? 'inline' : ''}"><button @click=${() => this._step(-1)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg></button><button class="d" ?disabled=${!this._day} @click=${() => this._step(null)}>${label}</button><button ?disabled=${!this._day} @click=${() => this._step(1)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></button></div>`;
+    return html`<div class="nav ${inline ? 'inline' : ''}"><button @click=${() => this._step(-1)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg></button><button class="d" ?disabled=${!this._day} @click=${() => this._step(null)}>${label}</button><button ?disabled=${!this._day} @click=${() => this._step(1)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></button><button class=${this._playOn ? 'on' : ''} title=${t('ui.play.title', 'Scenario')} ?disabled=${!!this._day} @click=${this._togglePlay}>${SCENARIO_ICON}</button></div>`;
   }
 
   static styles = [
@@ -132,18 +136,15 @@ export class ZmOverview extends LitElement {
       .ctl { position: absolute; left: 0; top: 40px; bottom: 6px; width: ${LBL - 46}px; display: flex; flex-direction: column; gap: 16px; padding: 16px 16px 18px; border-radius: 18px; background: linear-gradient(160deg, var(--zm-ctl-a), var(--zm-ctl-b)); border: 1px solid var(--zm-ctl-border); box-shadow: var(--zm-shadow-sm); }
       .ctl.inline { position: static; width: 100%; max-width: 520px; margin-bottom: 14px; }
       .ctl .h { position: relative; display: flex; align-items: center; gap: 7px; font-family: var(--zm-font-body); font-size: var(--zm-fs-s); font-weight: 800; color: var(--zm-text-dim); }
-      /* the play switch in the header, what its knobs change beside it, and with play on the knobs in a popup over the fields, which are dimmed */
-      .sw { flex: none; position: relative; width: 30px; height: 16px; padding: 0; border: 1px solid var(--zm-ctl-border); border-radius: 8px; background: var(--zm-card); cursor: pointer; }
-      .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--zm-text-faint); transition: left .15s; }
-      .sw.on { background: #1fb89a; border-color: #1fb89a; }
-      .sw.on::after { left: 16px; background: #fff; }
-      .sw:disabled { opacity: 0.35; cursor: default; }
-      .pw { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1fb89a; }
-      .ppop { position: absolute; top: calc(100% + 8px); left: 0; right: 0; z-index: 30; display: flex; flex-direction: column; gap: 8px; background: var(--zm-card); border: 1px solid var(--zm-border); border-radius: 14px; box-shadow: var(--zm-shadow); padding: 10px 12px; }
-      .ppop .zh { font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
-      .ppop .pr { display: flex; align-items: baseline; gap: 8px; font-family: var(--zm-font-display); font-size: var(--zm-fs-l); font-weight: 600; color: #1fb89a; }
-      .ppop .pr small { font-family: var(--zm-font-body); font-size: var(--zm-fs-s); color: var(--zm-text-dim); }
-      .ctl .grid.off { opacity: 0.45; }
+      /* the scenario: its button in the navigation, and its panel in place of the controls, scrolling when it is taller */
+      .nav button.on { background: #1fb89a; border-color: #1fb89a; color: #fff; }
+      .ctl.sc { gap: 10px; overflow-y: auto; }
+      .ctl.sc .grid { flex: none; }
+      .ctl .x { margin-left: auto; padding: 0 2px; border: none; background: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--zm-text-dim); }
+      .tot { width: 100%; border-collapse: collapse; font-family: var(--zm-font-body); font-size: var(--zm-fs-s); color: var(--zm-text); }
+      .tot th { text-align: right; font-weight: 700; color: var(--zm-text-dim); }
+      .tot td { padding: 3px 0; text-align: right; font-weight: 800; white-space: nowrap; }
+      .tot th:first-child, .tot td:first-child { text-align: left; font-weight: 500; color: var(--zm-text-dim); }
       .ctl .fold { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: none; background: none; cursor: pointer; font: inherit; color: var(--zm-text); }
       .ctl .fold svg { color: #1fb89a; transition: transform .15s; }
       .ctl .fold.open svg { transform: rotate(180deg); }
@@ -398,6 +399,7 @@ export class ZmOverview extends LitElement {
 
   // Modus, Handmatig and Correctie are the distribution's entities, Max net its max_kw setting
   private _controls(inline: boolean) {
+    if (this._playOn && this.view === 'plan') return this._scenario(inline);
     const e: any = Object.values(byKind(this.config, 'Distribution'))[0] ?? {};
     const mode = this._ent(e.mode), mp = this._ent(e.manual_power), sc = this._ent(e.setpoint_correction);
     const setNum = (eid: string) => (ev: Event) => this.hass?.callService?.('number', 'set_value', { entity_id: eid, value: Number((ev.target as HTMLInputElement).value) });
@@ -408,8 +410,6 @@ export class ZmOverview extends LitElement {
       window.setTimeout(() => { this._pendingMode = null; }, 2000);
       this.hass?.callService?.('select', 'select_option', { entity_id: e.mode, option });
     };
-    // with play on the fields that write to the real installation are off
-    const on = this._playOn;
     // with optimize on the solver sets the mode each quarter: the select is off and its name says so
     const opt = this.hass?.states?.[e.optimize]?.state === 'on';
     const modeName = (o: string) => opt ? `⚙ ${this.hass?.formatEntityState?.(mode, o) ?? o} · ${t('ui.devices.by_solver', 'solver')}` : this.hass?.formatEntityState?.(mode, o) ?? o;
@@ -417,29 +417,41 @@ export class ZmOverview extends LitElement {
     const foldable = inline && this._narrow, folded = foldable && !this._ctlOpen;
     return html`
       <div class="ctl ${inline ? 'inline' : ''}">
-        <div class="h"><span class="i"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"></path></svg></span>${t('ui.devices.controls', 'Controls')}${this.view === 'plan' ? this._playCtl() : nothing}${folded ? nothing : html`<span class="s">${this.version ? `v${this.version}` : t('ui.devices.steering', 'sturing')}</span>`}${foldable ? html`<button class="fold ${folded ? '' : 'open'}" @click=${() => { this._ctlOpen = !this._ctlOpen; }}>${folded && mode ? modeName(mode.state) : nothing}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>` : nothing}</div>
-        ${folded ? nothing : html`<div class="grid ${on ? 'off' : ''}">
-          <label class="fld"><span>${t('ui.devices.mode', 'Modus')}</span><div class="box"><select .value=${live(this._pendingMode ?? mode?.state ?? '')} ?disabled=${!mode || on || opt} @change=${pick}>${(mode?.attributes?.options ?? []).map((o: string) => html`<option value=${o} ?selected=${o === mode.state}>${modeName(o)}</option>`)}</select></div></label>
-          <label class="fld"><span>${t('ui.devices.manual', 'Handmatig')}</span><div class="box"><input type="number" .value=${String(mp?.state ?? '')} ?disabled=${!mp || on} @change=${setNum(e.manual_power)} /><em>W</em></div></label>
-          <label class="fld"><span>${t('ui.devices.max_grid', 'Max net')}</span><div class="box"><input type="number" .value=${String(e.max_kw ?? '')} ?disabled=${on} @change=${(ev: Event) => this._saveMaxKw(Number((ev.target as HTMLInputElement).value))} /><em>kW</em></div></label>
-          <label class="fld"><span>${t('ui.devices.correction', 'Correctie')}</span><div class="box"><input type="number" .value=${String(sc?.state ?? '')} ?disabled=${!sc || on} @change=${setNum(e.setpoint_correction)} /><em>W</em></div></label>
+        <div class="h"><span class="i"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"></path></svg></span>${t('ui.devices.controls', 'Controls')}${folded ? nothing : html`<span class="s">${this.version ? `v${this.version}` : t('ui.devices.steering', 'sturing')}</span>`}${foldable ? html`<button class="fold ${folded ? '' : 'open'}" @click=${() => { this._ctlOpen = !this._ctlOpen; }}>${folded && mode ? modeName(mode.state) : nothing}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>` : nothing}</div>
+        ${folded ? nothing : html`<div class="grid">
+          <label class="fld"><span>${t('ui.devices.mode', 'Modus')}</span><div class="box"><select .value=${live(this._pendingMode ?? mode?.state ?? '')} ?disabled=${!mode || opt} @change=${pick}>${(mode?.attributes?.options ?? []).map((o: string) => html`<option value=${o} ?selected=${o === mode.state}>${modeName(o)}</option>`)}</select></div></label>
+          <label class="fld"><span>${t('ui.devices.manual', 'Handmatig')}</span><div class="box"><input type="number" .value=${String(mp?.state ?? '')} ?disabled=${!mp} @change=${setNum(e.manual_power)} /><em>W</em></div></label>
+          <label class="fld"><span>${t('ui.devices.max_grid', 'Max net')}</span><div class="box"><input type="number" .value=${String(e.max_kw ?? '')} @change=${(ev: Event) => this._saveMaxKw(Number((ev.target as HTMLInputElement).value))} /><em>kW</em></div></label>
+          <label class="fld"><span>${t('ui.devices.correction', 'Correctie')}</span><div class="box"><input type="number" .value=${String(sc?.state ?? '')} ?disabled=${!sc} @change=${setNum(e.setpoint_correction)} /><em>W</em></div></label>
         </div>`}
       </div>`;
   }
 
-  // the play switch, what the knobs change beside it, and with play on the knobs, the scenario amount against now and the error of the last run in a popup over the fields
-  private _playCtl() {
-    const k = this.knobs, on = this._playOn, val = (ev: Event) => (ev.target as HTMLInputElement).value;
+  // the scenario beside the chart, in place of the controls: its knobs, the plan of now against the scenario, and the error of the last run
+  private _scenario(inline: boolean) {
+    const k = this.knobs, val = (ev: Event) => (ev.target as HTMLInputElement).value;
     const set = (patch: Partial<PlayKnobs>) => this.dispatchEvent(new CustomEvent('zm-knobs', { detail: { ...k, ...patch }, bubbles: true, composed: true }));
-    const what = [k.rte != null ? `RTE ${k.rte}` : '', k.cents ? `${k.cents > 0 ? '+' : ''}${k.cents} ct` : '', k.batteries ? '' : t('ui.play.batteries_off', "accu's uit")].filter(Boolean).join(' · ');
-    const diff = this.scenEur != null && this.refEur != null ? this.scenEur - this.refEur : null;
-    return html`<button class="sw ${on ? 'on' : ''}" title=${t('ui.play.title', 'Scenario')} ?disabled=${!!this._day} @click=${() => this.dispatchEvent(new CustomEvent('zm-play', { bubbles: true, composed: true }))}></button><span class="pw">${on ? what : ''}</span>
-      ${on ? html`<div class="ppop"><div class="zh">${t('ui.play.title', 'Scenario')}</div>
-        <label class="fld"><span>${t('ui.play.batteries', "Accu's")}</span><div class="box"><select .value=${live(k.batteries ? 'on' : 'off')} @change=${(ev: Event) => set({ batteries: val(ev) === 'on' })}><option value="on">${t('ui.play.on', 'Aan')}</option><option value="off">${t('ui.play.off', 'Uit')}</option></select></div></label>
-        <label class="fld"><span>RTE</span><div class="box"><input type="number" placeholder="84" .value=${k.rte == null ? '' : String(k.rte)} @change=${(ev: Event) => set({ rte: val(ev) === '' ? null : Number(val(ev)) })} /><em>%</em></div></label>
-        <label class="fld"><span>${t('ui.play.price', 'Prijs')}</span><div class="box"><input type="number" placeholder="0" .value=${k.cents ? String(k.cents) : ''} @change=${(ev: Event) => set({ cents: Number(val(ev)) })} /><em>ct</em></div></label>
-        <div class="pr">${this.scenEur == null ? '-' : `€ ${nl(this.scenEur, 2)}`}${diff == null ? nothing : html`<small>${diff >= 0 ? '+' : '-'}€ ${nl(Math.abs(diff), 2)} ${t('ui.play.vs_now', 't.o.v. nu')}</small>`}</div>
-        ${this.playErr ? html`<div class="err">${this.playErr}</div>` : nothing}</div>` : nothing}`;
+    const kwh = (v?: number) => (v == null ? '-' : `${nl(v, 1)} kWh`);
+    const rows: [string, (x: PlayTotals | null) => string][] = [
+      [t('ui.play.plan_cost', 'Kosten plan'), (x) => (x?.eur == null ? '-' : `€ ${nl(x.eur, 2)}`)],
+      [t('ui.play.from_grid', 'Van het net'), (x) => kwh(x?.grid_buy)],
+      [t('ui.play.to_grid', 'Naar het net'), (x) => kwh(x?.grid_sell)],
+      [t('ui.play.charge', 'Laden'), (x) => kwh(x?.bat_charge)],
+      [t('ui.play.discharge', 'Ontladen'), (x) => kwh(x?.bat_discharge)],
+    ];
+    return html`
+      <div class="ctl sc ${inline ? 'inline' : ''}">
+        <div class="h"><span class="i">${SCENARIO_ICON}</span>${t('ui.play.title', 'Scenario')}<button class="x" title=${t('ui.play.close', 'Sluiten')} @click=${this._togglePlay}>×</button></div>
+        <div class="grid">
+          <label class="fld"><span>${t('ui.play.batteries', "Accu's")}</span><div class="box"><select .value=${live(k.batteries ? 'on' : 'off')} @change=${(ev: Event) => set({ batteries: val(ev) === 'on' })}><option value="on">${t('ui.play.on', 'Aan')}</option><option value="off">${t('ui.play.off', 'Uit')}</option></select></div></label>
+          <label class="fld"><span>RTE</span><div class="box"><input type="number" placeholder="84" .value=${k.rte == null ? '' : String(k.rte)} @change=${(ev: Event) => set({ rte: val(ev) === '' ? null : Number(val(ev)) })} /><em>%</em></div></label>
+          <label class="fld"><span>${t('ui.play.price', 'Prijs')}</span><div class="box"><input type="number" placeholder="0" .value=${k.cents ? String(k.cents) : ''} @change=${(ev: Event) => set({ cents: Number(val(ev)) })} /><em>ct</em></div></label>
+          <label class="fld"><span>${t('ui.play.strategy', 'Optimalisatie')}</span><div class="box"><select .value=${live(k.strategy ?? '')} @change=${(ev: Event) => set({ strategy: val(ev) || null })}><option value="">${t('ui.play.as_now', 'Zoals nu')}</option><option value="cost">Minimize cost</option><option value="consumption">Minimize consumption</option></select></div></label>
+          ${k.strategy === 'consumption' ? html`<label class="fld"><span>${t('ui.play.weight', 'Weging')}</span><div class="box"><input type="number" placeholder="10" .value=${k.weight == null ? '' : String(k.weight)} @change=${(ev: Event) => set({ weight: val(ev) === '' ? null : Number(val(ev)) })} /><em>€/kWh</em></div></label>` : nothing}
+        </div>
+        <table class="tot"><tr><th></th><th>${t('ui.play.now', 'Nu')}</th><th>${t('ui.play.scenario', 'Scenario')}</th></tr>${rows.map(([label, of]) => html`<tr><td>${label}</td><td>${of(this.nowTot)}</td><td>${of(this.scenTot)}</td></tr>`)}</table>
+        ${this.playErr ? html`<div class="err">${this.playErr}</div>` : nothing}
+      </div>`;
   }
 
   render() {

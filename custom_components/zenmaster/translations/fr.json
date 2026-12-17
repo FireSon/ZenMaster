@@ -725,6 +725,14 @@
         "name": "Source P1",
         "description": "Comment la puissance du réseau est lue. Auto la déduit des capteurs du compteur P1 ; avec total ou consumed + produced, vous choisissez vous-même les capteurs."
       },
+      "strategy": {
+        "name": "Optimisation",
+        "description": "Ce que le plan minimise : le coût, ou ce qui vient du réseau. En minimisant la consommation, chaque kWh du réseau compte avec la pondération en plus de son prix."
+      },
+      "grid_weight": {
+        "name": "Pondération réseau",
+        "description": "Euros par kWh en plus du prix d'un kWh du réseau, pour le plan seulement : pas un coût réel. 10 prélève le moins possible du réseau ; 0,2 à 0,5 échange moins mais achète encore quand cela rapporte ; 0 équivaut à minimiser le coût."
+      },
       "p1_total": {
         "name": "Puissance réseau",
         "description": "Le capteur avec la puissance nette du réseau : positive en soutirage, négative en injection."

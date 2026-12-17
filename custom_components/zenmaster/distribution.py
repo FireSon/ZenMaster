@@ -93,6 +93,9 @@ class Distribution(EntityDevice):
         ConfigField("max_kw", {"number": {"min": 0, "step": 0.1, "unit_of_measurement": "kW"}}, cast=float),
         ConfigField("phases", {"select": {"options": [{"value": "3", "label": "3"}, {"value": "1", "label": "1"}]}}, cast=int, required=False),
         ConfigField("max_output", {"number": {"min": 0, "step": 100, "unit_of_measurement": "W"}}, cast=int, required=False),
+        # what the plan minimizes: the cost, or the kWh from the grid with a weight per kWh on top of its price
+        ConfigField("strategy", {"select": {"options": [{"value": "cost", "label": "Minimize cost"}, {"value": "consumption", "label": "Minimize consumption"}]}}, cast=str, required=False),
+        ConfigField("grid_weight", {"number": {"min": 0, "max": 100, "step": 0.01, "unit_of_measurement": "EUR/kWh"}}, cast=float, required=False, visible_when={"strategy": "consumption"}),
         ConfigField("p1_device", {"device": {}}, cast=str, required=False),
         ConfigField("p1_source", {"select": {"options": [{"value": "auto", "label": "auto"}, {"value": "total", "label": "total"}, {"value": "pair", "label": "consumed + produced"}]}}, cast=str, required=False),
         ConfigField("p1_total", {"entity": {"domain": "sensor", "device_class": "power"}}, cast=str, required=False, visible_when={"p1_source": "total"}),
@@ -121,6 +124,8 @@ class Distribution(EntityDevice):
         self.max_kw: float = 17.0
         self.phases: int = 3  # the phases of the grid connection: 1 puts the whole connection on L1
         self.max_output: int = 0  # W the fleet may deliver to the house in total; 0 = no cap, 800 for Germany
+        self.strategy = "cost"  # what the plan minimizes: cost, or consumption from the grid
+        self.grid_weight: float = 10.0  # EUR per kWh from the grid on top of its price under consumption, for the plan only
         self.phase_limit_w = 17000 / 3
 
         # entity values: the declaration is the initial state, the entity writes it from here on

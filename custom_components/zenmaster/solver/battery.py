@@ -124,6 +124,7 @@ class DistributionEntry(SolverEntry):
         self._now = None  # clock of the running solve, set in entry_prerun
         self._due = False  # entry_postrun has a plan to hand over; entry_apply does
         self.ac_in = AC_IN  # of what a pack takes in over AC, this much comes back out
+        self.weight = 0.0  # EUR per kWh from the grid on top of its price in the plan: the grid weight while minimizing consumption
         self.costlog = CostLog()  # per quarter what the grid cost, without the battery and without the panels
 
         # the solver's entities on the fleet device: the master switch, the live price and the realised saving in money
@@ -251,7 +252,9 @@ class DistributionEntry(SolverEntry):
 
         # the grid per quarter: the price of a kWh in and out, and the connection as its limit both ways
         h = lp.horizon
-        self.grid_buy.costs[:] = lp.price_buy.data[12:12 + h] * 0.25
+        # minimizing consumption, a kWh from the grid costs its price plus the weight, which only the plan sees
+        self.weight = d.grid_weight if d.strategy == "consumption" else 0.0
+        self.grid_buy.costs[:] = (lp.price_buy.data[12:12 + h] + self.weight) * 0.25
         self.grid_sell.costs[:] = -lp.price_sell.data[12:12 + h] * 0.25
         self.grid_buy.upper[:] = self.grid_sell.upper[:] = d.max_kw
         self._probe_sell.costs[:] = self.grid_sell.costs
@@ -330,7 +333,7 @@ class DistributionEntry(SolverEntry):
     def _why(self, lp: LpSolver, way: str, a: int, b: int) -> dict:
         # why this window: the buy price weighted by what every pack moves over AC, its bound after loss (charge) or wear (discharge),
         # against the value of a stored kWh in that same pack at the end of each quarter, weighted the same way (Jan, 2026-11-26)
-        buy = lp.price_buy.data[12:12 + lp.horizon]
+        buy = lp.price_buy.data[12:12 + lp.horizon] + self.weight  # the buy price as the plan counts it
         price = wear = value = moved = 0.0
         for u in (u for u in self._units if u.cap):
             f = (u.charge if way == "charge" else u.discharge).dest.data[12 + a:12 + b]

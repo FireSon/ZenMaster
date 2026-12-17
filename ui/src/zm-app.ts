@@ -1,12 +1,12 @@
 import { LitElement, html, svg, css, nothing, PropertyValues } from 'lit';
 import { state, property } from 'lit/decorators.js';
-import type { Plan, Schema, TabId, Theme, HistoryDay, PlayKnobs, Explain } from './types.js';
+import type { Plan, Schema, TabId, Theme, HistoryDay, PlayKnobs, PlayTotals, Explain } from './types.js';
 import { tokens } from './tokens.js';
-import { api } from './service/api.js';
+import { api, type PlanReply } from './service/api.js';
 import { loadTranslations, t } from './service/i18n.js';
 import { STATIC_URL } from './service/ha.js';
 import { sliceLive, refetchLive, liveFrom } from './service/loader.js';
-import { PANEL_COLORS, chartData, headStats, summaryView, type HeadStats } from './derive.js';
+import { PANEL_COLORS, chartData, headStats, nl, summaryView, type HeadStats } from './derive.js';
 import { byKind, fleetDevices } from './service/drivers.js';
 import './components/zm-overview.js';
 import './components/zm-cijfers.js';
@@ -18,6 +18,9 @@ const TAB_LABEL: Record<TabId, string> = { dashboard: 'Planning', devices: 'Appa
 
 // the scenario amount of a play plan: the grid cost over the horizon minus what the batteries hold more at the end than at the start
 const amount = (summary: Explain['summary']): number | null => { const c = summary?.find((x) => x.code === 'cost')?.v; return c ? c.eur - (c.stock ?? 0) : null; };
+// a plan's totals from now on: its amount, and per flow the kWh, index 12 being now and a value kW over a quarter
+const kwh = (r: PlanReply, id: string): number => (r.series.find((s) => s.id === id)?.values ?? []).slice(12).reduce((a, v) => a + v, 0) * 0.25;
+const totals = (r: PlanReply): PlayTotals => ({ eur: amount(r.explain?.summary), grid_buy: kwh(r, 'grid_buy'), grid_sell: kwh(r, 'grid_sell'), bat_charge: kwh(r, 'bat_charge'), bat_discharge: kwh(r, 'bat_discharge') });
 
 export class ZmApp extends LitElement {
   @property({ type: Boolean }) embedded = false;  // inside the HA panel: hide our own logo (HA titles it)
@@ -38,10 +41,10 @@ export class ZmApp extends LitElement {
   @state() private _error = '';
   @state() private _optimizing = true;
   @state() private _play = false;  // the scenario mode of the planning
-  @state() private _knobs: PlayKnobs = { batteries: true, rte: null, cents: 0 };
+  @state() private _knobs: PlayKnobs = { batteries: true, rte: null, cents: 0, strategy: null, weight: null };
   @state() private _playPlan: Plan | null = null;  // the scenario, sliced like the live plan once a run has filled its cache
-  @state() private _scen: number | null = null;  // the scenario amount of the scenario run
-  @state() private _ref: number | null = null;  // the scenario amount of the reference run without knobs
+  @state() private _scenTot: PlayTotals | null = null;  // the totals of the scenario run
+  @state() private _nowTot: PlayTotals | null = null;  // the totals of the reference run without knobs
   @state() private _playErr = '';
   private _d: any = null;
   private _p: any = null;  // the chart data of the scenario
@@ -108,6 +111,7 @@ export class ZmApp extends LitElement {
     if (!k.batteries) for (const id in fleetDevices(this._config)) values[id] = { kwh: 0 };
     if (k.rte != null) values.solver = { ac_in: k.rte / 100 };
     if (k.cents) for (const id of ['price_buy', 'price_sell']) series[id] = liveFrom(id).map((v) => v + k.cents / 100);
+    if (k.strategy) values.distribution = { strategy: k.strategy, ...(k.weight != null ? { grid_weight: k.weight } : {}) };
     return [values, series];
   }
 
@@ -117,10 +121,9 @@ export class ZmApp extends LitElement {
       if (!this._play) return;
       this._playErr = '';
       try {
-        if (ref) this._ref = amount((await api.play({}, {})).explain?.summary);
-        await refetchLive('play', () => api.play(...this._playArgs()));
+        if (ref) this._nowTot = totals(await api.play({}, {}));
+        await refetchLive('play', async () => { const r = await api.play(...this._playArgs()); this._scenTot = totals(r); return r; });
         this._playPlan = sliceLive(...this._window(this._tab), this._config, 'play');
-        this._scen = amount(this._playPlan.explain?.summary);
       } catch (e: any) { this._playErr = e?.message ?? String(e); }
     });
   }
@@ -291,7 +294,7 @@ export class ZmApp extends LitElement {
   private _content() {
     switch (this._tab) {
       case 'dashboard': return html`<zm-overview view="plan" .d=${this._d} .theme=${this._theme} .config=${this._config} .schema=${this._schema} .hass=${this.hass} .actions=${this._actions} .tiles=${this._tiles} .add=${this._add} .version=${this._version}
-        .play=${this._p} .playing=${this._play} .knobs=${this._knobs} .scenEur=${this._scen} .refEur=${this._ref} .playErr=${this._playErr} @zm-play=${() => { this._play = !this._play; this._playRun(true); }} @zm-knobs=${(e: CustomEvent) => { this._knobs = e.detail; this._playRun(false); }}></zm-overview>`;
+        .play=${this._p} .playing=${this._play} .knobs=${this._knobs} .scenTot=${this._scenTot} .nowTot=${this._nowTot} .playErr=${this._playErr} @zm-play=${() => { this._play = !this._play; this._playRun(true); }} @zm-knobs=${(e: CustomEvent) => { this._knobs = e.detail; this._playRun(false); }}></zm-overview>`;
       case 'cijfers': return html`<zm-cijfers .d=${this._d} .theme=${this._theme}></zm-cijfers>`;
       case 'diagnostics': return html`<zm-log .days=${this._history}></zm-log>`;
       case 'devices': return html`<zm-overview view="tiles" .d=${this._d} .theme=${this._theme} .config=${this._config} .schema=${this._schema} .hass=${this.hass} .actions=${this._actions} .tiles=${this._tiles} .add=${this._add} .version=${this._version}></zm-overview>`;
@@ -314,8 +317,11 @@ export class ZmApp extends LitElement {
       consumers: svg`<path d="M9 7.5V3M15 7.5V3"></path><path d="M6 7.5h12v3.5a6 6 0 0 1-12 0z"></path><path d="M12 17v4"></path>`,
     };
     const cell = (c: string, j: number, align: string) => html`<td class="${align[j] === 'r' ? 'r' : ''} ${j === 0 ? 'l0' : ''}">${c}</td>`;
+    // minimizing consumption, a kWh from the grid weighs more in the plan than it costs
+    const dist: any = Object.values(byKind(this._config, 'Distribution'))[0] ?? {};
+    const objective = dist.strategy === 'consumption' ? t('ui.summary.objective_consumption', "Minste netaankoop: inkoop + weging {w} − verkoop + slijtage + comfortboete − restwaarde accu's; de weging is geen echte kost", { w: `€ ${nl(dist.grid_weight ?? 10, 2)}/kWh` }) : t('ui.summary.objective', "Goedkoopste plan: inkoop − verkoop + slijtage + comfortboete − restwaarde accu's");
     return html`<div class="zpop sum"><div class="zh">${t('ui.summary.title', 'Waarom dit plan')}</div>
-      <div class="sn obj">${t('ui.summary.objective', "Goedkoopste plan: inkoop − verkoop + slijtage + comfortboete − restwaarde accu's")}</div>
+      <div class="sn obj">${objective}</div>
       <div class="big"><div><small>${t('ui.summary.saving', 'Besparing vandaag')}</small><b>€ ${s.save}</b></div>${s.cost != null ? html`<div><small>${t('ui.summary.cost_today', 'Kosten vandaag')}</small><b>€ ${s.cost}</b></div>` : nothing}${s.costExpected != null ? html`<div><small>${t('ui.summary.cost_expected', 'Verwachte kosten vandaag')}</small><b>€ ${s.costExpected}</b></div>` : nothing}${v.cost ? html`<div><small>${v.cost[0]}</small><b>${v.cost[1]}</b></div>` : nothing}</div>
       <div class="cols">${v.sections.map((sec) => html`<div class="sec"><div class="sh">${ico(ICONS[sec.key])}${sec.title}</div>
         ${sec.rows.map(([l, r, sub]) => html`<div class="sr"><span>${l}</span><b>${r}</b></div>${(sub ?? []).map((x) => html`<div class="sn">${x}</div>`)}`)}
