@@ -30,6 +30,7 @@ def make_coordinator(monkeypatch, entities: list) -> tuple[Coordinator, list]:
     coord = Coordinator(hass)
     calls: list[tuple] = []
     coord.track = lambda eid, cb, factor=1, **kw: calls.append((eid, factor, cb))  # capture instead of HA event tracking
+    monkeypatch.setattr(coordinator_module, "async_track_entity_registry_updated_event", lambda hass, ids, action: lambda: None)
     monkeypatch.setattr(coordinator_module.er, "async_entries_for_device", lambda reg, did: entities)
     return coord, calls
 
@@ -262,6 +263,21 @@ def test_track_p1_takes_the_users_own_entities(monkeypatch) -> None:
     d.p1_source, d.p1_consumed, d.p1_produced = "pair", "sensor.my_import", "sensor.my_export"
     coord._track_p1("device")
     assert coord.p1_slots["total"] == [("sensor.my_import", 1), ("sensor.my_export", -1000)]
+
+
+def test_track_p1_follows_a_renamed_entity(monkeypatch) -> None:
+    # a renamed entity of the P1 device is collected again; a renamed own entity keeps its place under its new id, in the settings too
+    coord, _ = make_coordinator(monkeypatch, [power_entity("sensor.p1_power_new")])
+    coord.hass.states = SimpleNamespace(get=lambda eid: SimpleNamespace(state="1", attributes={"unit_of_measurement": "W"}))
+    saved: list = []
+    coord._driver_save = lambda obj: asyncio.sleep(0, saved.append(obj.p1_total))
+    renamed = lambda old, new: asyncio.run(coord._p1_renamed(SimpleNamespace(data={"action": "update", "entity_id": new, "old_entity_id": old, "changes": {}})))
+    renamed("sensor.p1_power", "sensor.p1_power_new")
+    assert coord.p1_entities[Phase.all] == [("sensor.p1_power_new", 1)] and saved == []
+    d = coord.distribution
+    d.p1_source, d.p1_total = "total", "sensor.my_net"
+    renamed("sensor.my_net", "sensor.my_net_new")
+    assert d.p1_total == "sensor.my_net_new" and saved == ["sensor.my_net_new"] and coord.p1_entities[Phase.all] == [("sensor.my_net_new", 1)]
 
 
 def test_track_p1_takes_the_users_own_entity_without_a_device(monkeypatch) -> None:

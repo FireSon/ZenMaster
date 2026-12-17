@@ -18,7 +18,7 @@ from homeassistant.core import Event, HomeAssistant, callback as ha_callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_change, async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_entity_registry_updated_event, async_track_state_change_event, async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from zeroconf import ServiceStateChange
@@ -619,6 +619,8 @@ class Coordinator:
         # only the total entities trigger; the phases are read along with them
         for eid, _ in self.p1_entities[Phase.all]:
             self.track(eid, self._p1_changed, keep=True)
+        # a P1 entity renamed or removed in HA is followed instead of read as gone
+        self._p1_unsubs.append(async_track_entity_registry_updated_event(self.hass, [eid for phase in self.p1_entities for eid, _ in phase], self._p1_renamed))
         # a new manual power or mode runs the distribution at once on the meter as it stands; a slow meter would hold it back until its next report
         for key in ("manual_power", "mode"):
             if isinstance(eid := self.distribution.entities[key].entity_id, str):
@@ -630,6 +632,18 @@ class Coordinator:
         self.p1_slots = {"total" if p == Phase.all else p.name: list(self.p1_entities[p]) for p in Phase}  # each entity with its signed watt factor, so the base load reads a kW meter right
         self.solver.globals["p1"] = self.p1_slots
         EVENT.info("P1 meter %s (%s): %s", platform, d.p1_source, self.p1_slots)
+
+    async def _p1_renamed(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        # only a new id or a removal matters, not another name shown
+        data, d = event.data, self.distribution
+        if data["action"] == "update" and "old_entity_id" not in data:
+            return
+        # an own P1 entity keeps its place under its new id, then the meter is collected again
+        for key in ("p1_total", "p1_consumed", "p1_produced"):
+            if getattr(d, key) == data.get("old_entity_id"):
+                setattr(d, key, data["entity_id"])
+                await self._driver_save(d)
+        self._track_p1(d.p1_device)
 
     def _p1_changed(self, _: float) -> None:
         # a grid total entity reported: read the meter, each value its one net entity or consumed and produced added through their signed factors, and hand total and phases to the regulator
