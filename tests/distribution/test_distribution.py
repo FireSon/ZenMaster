@@ -1040,3 +1040,9 @@ def test_the_expected_cost_is_the_booked_cost_plus_the_plan_over_the_rest_of_tod
     dist.solver_entry.costlog.days["2026-01-01"] = {"cost": 1.0, "battery": 0.0, "solar": 0.0, "quarters": 80}
     _postrun(dist, [0.0] * 4, [4.0] * 4, [0.40] * 4)
     assert dist.entities["cost_expected"].state == pytest.approx(1.0 - 4.0 * 0.40)
+
+
+def test_the_own_p1_entities_list_only_power_sensors() -> None:
+    # the pickers of the own P1 entities offer only power sensors
+    fields = {f.id: f.selector for f in distribution_module.Distribution.CONFIG}
+    assert all(fields[k] == {"entity": {"domain": "sensor", "device_class": "power"}} for k in ("p1_total", "p1_consumed", "p1_produced"))
