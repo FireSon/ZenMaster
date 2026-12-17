@@ -82,7 +82,7 @@ Full documentation: [wiki](https://github.com/FireSon/ZenMaster/wiki).
 
 If you find this project helpful and want to support its development, consider buying me a coffee!
 
-[![Buy Me a Coffee](https://cdn.buymeacoffee.com/buttons/v2/default-orange.png)](https://www.buymeacoffee.com/fireson)
+<a href="https://www.buymeacoffee.com/fireson"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-orange.png" alt="Buy Me a Coffee" width="218"></a>
 
 ## Languages
 
