@@ -99,7 +99,7 @@ export interface Explain {
 }
 
 // the global knobs of the play mode: the batteries on or off, the round trip in percent (null: no change), every price shifted by cents
-export interface PlayKnobs { batteries: boolean; rte: number | null; cents: number }
+export interface PlayKnobs { batteries: boolean; rte: number | null; cents: number; strategy: string | null; weight: number | null }
 
 export interface Plan {
   times: string[];

@@ -52,9 +52,11 @@ export class ZmOverview extends LitElement {
   // the play mode of the plan view: the scenario's chart data beside d, its knobs, its amount and the reference's, and the error of the last run
   @property({ attribute: false }) play: any = null;
   @property({ type: Boolean }) playing = false;
-  @property({ attribute: false }) knobs: PlayKnobs = { batteries: true, rte: null, cents: 0 };
+  @property({ attribute: false }) knobs: PlayKnobs = { batteries: true, rte: null, cents: 0, strategy: null, weight: null };
   @property({ attribute: false }) scenEur: number | null = null;
   @property({ attribute: false }) refEur: number | null = null;
+  @property({ attribute: false }) scenKwh: number | null = null;
+  @property({ attribute: false }) refKwh: number | null = null;
   @property() playErr = '';
 
   @state() private _pendingMode: string | null = null;  // the option just picked, until the entity confirms it
@@ -431,14 +433,18 @@ export class ZmOverview extends LitElement {
   private _playCtl() {
     const k = this.knobs, on = this._playOn, val = (ev: Event) => (ev.target as HTMLInputElement).value;
     const set = (patch: Partial<PlayKnobs>) => this.dispatchEvent(new CustomEvent('zm-knobs', { detail: { ...k, ...patch }, bubbles: true, composed: true }));
-    const what = [k.rte != null ? `RTE ${k.rte}` : '', k.cents ? `${k.cents > 0 ? '+' : ''}${k.cents} ct` : '', k.batteries ? '' : t('ui.play.batteries_off', "accu's uit")].filter(Boolean).join(' · ');
+    const what = [k.rte != null ? `RTE ${k.rte}` : '', k.cents ? `${k.cents > 0 ? '+' : ''}${k.cents} ct` : '', k.batteries ? '' : t('ui.play.batteries_off', "accu's uit"), k.strategy === 'consumption' ? t('ui.play.consumption', 'min. netaankoop') : k.strategy === 'cost' ? t('ui.play.cost', 'min. kosten') : ''].filter(Boolean).join(' · ');
     const diff = this.scenEur != null && this.refEur != null ? this.scenEur - this.refEur : null;
+    const kwhDiff = this.scenKwh != null && this.refKwh != null ? this.scenKwh - this.refKwh : null;
     return html`<button class="sw ${on ? 'on' : ''}" title=${t('ui.play.title', 'Scenario')} ?disabled=${!!this._day} @click=${() => this.dispatchEvent(new CustomEvent('zm-play', { bubbles: true, composed: true }))}></button><span class="pw">${on ? what : ''}</span>
       ${on ? html`<div class="ppop"><div class="zh">${t('ui.play.title', 'Scenario')}</div>
         <label class="fld"><span>${t('ui.play.batteries', "Accu's")}</span><div class="box"><select .value=${live(k.batteries ? 'on' : 'off')} @change=${(ev: Event) => set({ batteries: val(ev) === 'on' })}><option value="on">${t('ui.play.on', 'Aan')}</option><option value="off">${t('ui.play.off', 'Uit')}</option></select></div></label>
         <label class="fld"><span>RTE</span><div class="box"><input type="number" placeholder="84" .value=${k.rte == null ? '' : String(k.rte)} @change=${(ev: Event) => set({ rte: val(ev) === '' ? null : Number(val(ev)) })} /><em>%</em></div></label>
         <label class="fld"><span>${t('ui.play.price', 'Prijs')}</span><div class="box"><input type="number" placeholder="0" .value=${k.cents ? String(k.cents) : ''} @change=${(ev: Event) => set({ cents: Number(val(ev)) })} /><em>ct</em></div></label>
+        <label class="fld"><span>${t('ui.play.strategy', 'Optimalisatie')}</span><div class="box"><select .value=${live(k.strategy ?? '')} @change=${(ev: Event) => set({ strategy: val(ev) || null })}><option value="">${t('ui.play.as_now', 'Zoals nu')}</option><option value="cost">Minimize cost</option><option value="consumption">Minimize consumption</option></select></div></label>
+        ${k.strategy === 'consumption' ? html`<label class="fld"><span>${t('ui.play.weight', 'Weging')}</span><div class="box"><input type="number" placeholder="10" .value=${k.weight == null ? '' : String(k.weight)} @change=${(ev: Event) => set({ weight: val(ev) === '' ? null : Number(val(ev)) })} /><em>€/kWh</em></div></label>` : nothing}
         <div class="pr">${this.scenEur == null ? '-' : `€ ${nl(this.scenEur, 2)}`}${diff == null ? nothing : html`<small>${diff >= 0 ? '+' : '-'}€ ${nl(Math.abs(diff), 2)} ${t('ui.play.vs_now', 't.o.v. nu')}</small>`}</div>
+        <div class="pr">${this.scenKwh == null ? '-' : `${nl(this.scenKwh, 1)} kWh ${t('ui.play.from_grid', 'van het net')}`}${kwhDiff == null ? nothing : html`<small>${kwhDiff >= 0 ? '+' : '-'}${nl(Math.abs(kwhDiff), 1)} kWh ${t('ui.play.vs_now', 't.o.v. nu')}</small>`}</div>
         ${this.playErr ? html`<div class="err">${this.playErr}</div>` : nothing}</div>` : nothing}`;
   }
 

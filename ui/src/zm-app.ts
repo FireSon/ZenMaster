@@ -2,7 +2,7 @@ import { LitElement, html, svg, css, nothing, PropertyValues } from 'lit';
 import { state, property } from 'lit/decorators.js';
 import type { Plan, Schema, TabId, Theme, HistoryDay, PlayKnobs, Explain } from './types.js';
 import { tokens } from './tokens.js';
-import { api } from './service/api.js';
+import { api, type PlanReply } from './service/api.js';
 import { loadTranslations, t } from './service/i18n.js';
 import { STATIC_URL } from './service/ha.js';
 import { sliceLive, refetchLive, liveFrom } from './service/loader.js';
@@ -17,6 +17,8 @@ import './components/zm-settings.js';
 const TAB_LABEL: Record<TabId, string> = { dashboard: 'Planning', devices: 'Apparaten', solar: 'Solar', cijfers: 'History', settings: 'Settings', diagnostics: 'Diagnose' };
 
 // the scenario amount of a play plan: the grid cost over the horizon minus what the batteries hold more at the end than at the start
+// the kWh a plan takes from the grid from now on: index 12 is now, a value is kW over a quarter
+const gridKwh = (r: PlanReply): number => (r.series.find((s) => s.id === 'grid_buy')?.values ?? []).slice(12).reduce((a, v) => a + v, 0) * 0.25;
 const amount = (summary: Explain['summary']): number | null => { const c = summary?.find((x) => x.code === 'cost')?.v; return c ? c.eur - (c.stock ?? 0) : null; };
 
 export class ZmApp extends LitElement {
@@ -38,10 +40,12 @@ export class ZmApp extends LitElement {
   @state() private _error = '';
   @state() private _optimizing = true;
   @state() private _play = false;  // the scenario mode of the planning
-  @state() private _knobs: PlayKnobs = { batteries: true, rte: null, cents: 0 };
+  @state() private _knobs: PlayKnobs = { batteries: true, rte: null, cents: 0, strategy: null, weight: null };
   @state() private _playPlan: Plan | null = null;  // the scenario, sliced like the live plan once a run has filled its cache
   @state() private _scen: number | null = null;  // the scenario amount of the scenario run
   @state() private _ref: number | null = null;  // the scenario amount of the reference run without knobs
+  @state() private _scenKwh: number | null = null;  // kWh from the grid over the scenario run's plan
+  @state() private _refKwh: number | null = null;  // kWh from the grid over the reference run's plan
   @state() private _playErr = '';
   private _d: any = null;
   private _p: any = null;  // the chart data of the scenario
@@ -108,6 +112,7 @@ export class ZmApp extends LitElement {
     if (!k.batteries) for (const id in fleetDevices(this._config)) values[id] = { kwh: 0 };
     if (k.rte != null) values.solver = { ac_in: k.rte / 100 };
     if (k.cents) for (const id of ['price_buy', 'price_sell']) series[id] = liveFrom(id).map((v) => v + k.cents / 100);
+    if (k.strategy) values.distribution = { strategy: k.strategy, ...(k.weight != null ? { grid_weight: k.weight } : {}) };
     return [values, series];
   }
 
@@ -117,8 +122,8 @@ export class ZmApp extends LitElement {
       if (!this._play) return;
       this._playErr = '';
       try {
-        if (ref) this._ref = amount((await api.play({}, {})).explain?.summary);
-        await refetchLive('play', () => api.play(...this._playArgs()));
+        if (ref) { const r = await api.play({}, {}); this._ref = amount(r.explain?.summary); this._refKwh = gridKwh(r); }
+        await refetchLive('play', async () => { const r = await api.play(...this._playArgs()); this._scenKwh = gridKwh(r); return r; });
         this._playPlan = sliceLive(...this._window(this._tab), this._config, 'play');
         this._scen = amount(this._playPlan.explain?.summary);
       } catch (e: any) { this._playErr = e?.message ?? String(e); }
@@ -291,7 +296,7 @@ export class ZmApp extends LitElement {
   private _content() {
     switch (this._tab) {
       case 'dashboard': return html`<zm-overview view="plan" .d=${this._d} .theme=${this._theme} .config=${this._config} .schema=${this._schema} .hass=${this.hass} .actions=${this._actions} .tiles=${this._tiles} .add=${this._add} .version=${this._version}
-        .play=${this._p} .playing=${this._play} .knobs=${this._knobs} .scenEur=${this._scen} .refEur=${this._ref} .playErr=${this._playErr} @zm-play=${() => { this._play = !this._play; this._playRun(true); }} @zm-knobs=${(e: CustomEvent) => { this._knobs = e.detail; this._playRun(false); }}></zm-overview>`;
+        .play=${this._p} .playing=${this._play} .knobs=${this._knobs} .scenEur=${this._scen} .refEur=${this._ref} .scenKwh=${this._scenKwh} .refKwh=${this._refKwh} .playErr=${this._playErr} @zm-play=${() => { this._play = !this._play; this._playRun(true); }} @zm-knobs=${(e: CustomEvent) => { this._knobs = e.detail; this._playRun(false); }}></zm-overview>`;
       case 'cijfers': return html`<zm-cijfers .d=${this._d} .theme=${this._theme}></zm-cijfers>`;
       case 'diagnostics': return html`<zm-log .days=${this._history}></zm-log>`;
       case 'devices': return html`<zm-overview view="tiles" .d=${this._d} .theme=${this._theme} .config=${this._config} .schema=${this._schema} .hass=${this.hass} .actions=${this._actions} .tiles=${this._tiles} .add=${this._add} .version=${this._version}></zm-overview>`;
