@@ -1046,3 +1046,18 @@ def test_the_own_p1_entities_list_only_power_sensors() -> None:
     # the pickers of the own P1 entities offer only power sensors
     fields = {f.id: f.selector for f in distribution_module.Distribution.CONFIG}
     assert all(fields[k] == {"entity": {"domain": "sensor", "device_class": "power"}} for k in ("p1_total", "p1_consumed", "p1_produced"))
+
+
+def test_minimize_consumption_takes_less_from_the_grid_than_minimize_cost() -> None:
+    # the house needs 1 kW, buying costs 10 cent for four hours and 30 after: for the least cost the pack charges from the grid in the cheap hours,
+    # with the weight on every kWh from the grid that charge no longer pays after the loss, so the plan buys less and its real cost is higher
+    buy, sell = [0.10] * 16 + [0.30] * 80, [0.0] * 192
+    plans = {}
+    for strategy in ("cost", "consumption"):
+        dist = make_distribution([FakeDevice("d1", 10.0)])
+        dist.strategy = strategy
+        _solve(dist, buy, sell, load=[1.0] * 96)
+        grid = dist.solver_entry.grid_buy.dest.data[12:12 + 96]
+        plans[strategy] = (grid.sum() * 0.25, float((grid * buy).sum() * 0.25))
+    assert plans["consumption"][0] < plans["cost"][0] - 0.5, plans
+    assert plans["consumption"][1] > plans["cost"][1], plans

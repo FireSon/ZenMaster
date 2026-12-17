@@ -6,7 +6,7 @@ import { api } from './service/api.js';
 import { loadTranslations, t } from './service/i18n.js';
 import { STATIC_URL } from './service/ha.js';
 import { sliceLive, refetchLive, liveFrom } from './service/loader.js';
-import { PANEL_COLORS, chartData, headStats, summaryView, type HeadStats } from './derive.js';
+import { PANEL_COLORS, chartData, headStats, nl, summaryView, type HeadStats } from './derive.js';
 import { byKind, fleetDevices } from './service/drivers.js';
 import './components/zm-overview.js';
 import './components/zm-cijfers.js';
@@ -314,8 +314,11 @@ export class ZmApp extends LitElement {
       consumers: svg`<path d="M9 7.5V3M15 7.5V3"></path><path d="M6 7.5h12v3.5a6 6 0 0 1-12 0z"></path><path d="M12 17v4"></path>`,
     };
     const cell = (c: string, j: number, align: string) => html`<td class="${align[j] === 'r' ? 'r' : ''} ${j === 0 ? 'l0' : ''}">${c}</td>`;
+    // minimizing consumption, a kWh from the grid weighs more in the plan than it costs
+    const dist: any = Object.values(byKind(this._config, 'Distribution'))[0] ?? {};
+    const objective = dist.strategy === 'consumption' ? t('ui.summary.objective_consumption', "Minste netaankoop: inkoop + weging {w} − verkoop + slijtage + comfortboete − restwaarde accu's; de weging is geen echte kost", { w: `€ ${nl(dist.grid_weight ?? 10, 2)}/kWh` }) : t('ui.summary.objective', "Goedkoopste plan: inkoop − verkoop + slijtage + comfortboete − restwaarde accu's");
     return html`<div class="zpop sum"><div class="zh">${t('ui.summary.title', 'Waarom dit plan')}</div>
-      <div class="sn obj">${t('ui.summary.objective', "Goedkoopste plan: inkoop − verkoop + slijtage + comfortboete − restwaarde accu's")}</div>
+      <div class="sn obj">${objective}</div>
       <div class="big"><div><small>${t('ui.summary.saving', 'Besparing vandaag')}</small><b>€ ${s.save}</b></div>${s.cost != null ? html`<div><small>${t('ui.summary.cost_today', 'Kosten vandaag')}</small><b>€ ${s.cost}</b></div>` : nothing}${s.costExpected != null ? html`<div><small>${t('ui.summary.cost_expected', 'Verwachte kosten vandaag')}</small><b>€ ${s.costExpected}</b></div>` : nothing}${v.cost ? html`<div><small>${v.cost[0]}</small><b>${v.cost[1]}</b></div>` : nothing}</div>
       <div class="cols">${v.sections.map((sec) => html`<div class="sec"><div class="sh">${ico(ICONS[sec.key])}${sec.title}</div>
         ${sec.rows.map(([l, r, sub]) => html`<div class="sr"><span>${l}</span><b>${r}</b></div>${(sub ?? []).map((x) => html`<div class="sn">${x}</div>`)}`)}
