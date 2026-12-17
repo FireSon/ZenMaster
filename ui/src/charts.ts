@@ -9,7 +9,7 @@ import { explainHouse } from './derive.js';
 export function chartColors(theme: Theme) {
   const dark = theme === 'dark';
   return {
-    solar: '#f5a623', consumers: '#f47a20', load: dark ? '#5f594e' : '#d8d0c1',
+    solar: '#f5a623', consumers: '#9b7bd4', load: dark ? '#5f594e' : '#d8d0c1',
     import: '#e8645a', export: '#8ad2c0', charge: '#3aa0c9', discharge: '#1fb89a',
     soc: '#1fb89a', priceBuy: '#f47a20', priceSell: '#1fb89a',
     temp: dark ? '#8fa3e8' : '#5468c4',
