@@ -100,6 +100,8 @@ export interface Explain {
 
 // the global knobs of the play mode: the batteries on or off, the round trip in percent (null: no change), every price shifted by cents
 export interface PlayKnobs { batteries: boolean; rte: number | null; cents: number; strategy: string | null; weight: number | null }
+// a plan's totals from now on: its amount and the kWh per flow
+export interface PlayTotals { eur: number | null; grid_buy: number; grid_sell: number; bat_charge: number; bat_discharge: number }
 
 export interface Plan {
   times: string[];
