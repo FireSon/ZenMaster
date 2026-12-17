@@ -955,6 +955,20 @@ def test_off_grid_device_survives_a_restart() -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(("mode", "wanted"), [(DistributionMode.SMART_PASSTHROUGH, 600), (DistributionMode.SMART_DISCHARGING, 200)])
+def test_passthrough_delivers_at_least_the_own_solar(mode: DistributionMode, wanted: int) -> None:
+    # passthrough stores no solar: a share under the own solar is raised to it; smart discharging keeps the share
+    async def scenario() -> None:
+        d = make_device()
+        d.connection = ConnectionType.LOCAL
+        d.solar = 600
+        d.power(200, mode)
+        assert d.mqtt.published[-1][1]["properties"]["outputLimit"] == wanted
+        d.unload()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("product", ["SolarFlow 4000 Mix AC+", "SolarFlow 3000 Mix AC+"])
 def test_a_pack_known_only_by_its_pack_type_waits_for_it(product: str) -> None:
     # a delta report right after a reload leaves packType out: the B serial under an SF4000 is the I8000 or an AB1000S, so the pack waits for the full report instead of landing as a 0.96 kWh AB1000S

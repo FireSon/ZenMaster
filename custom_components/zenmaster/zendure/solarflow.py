@@ -49,7 +49,7 @@ CALIBRATE_FROM = 23  # days without 100 % after which it counts: 1 on day 24, up
 CALIBRATE_SOC = 80  # % above which a device on its last day leaves the fleet and charges on to 100 %
 
 # the smartMode a fleet mode wants with the off-grid socket on, per sign of the setpoint (charging, 0 W, delivering): 1 feeds the socket from the battery, 0 runs it through the grid side, None writes nothing
-SMART_MODE: dict[DistributionMode, tuple[int | None, int | None, int | None]] = {DistributionMode.OFF: (None, None, None), DistributionMode.MANUAL: (0, None, 1), DistributionMode.SMART: (1, 1, 1), DistributionMode.SMART_DISCHARGING: (1, 1, 1), DistributionMode.SMART_CHARGING: (0, 0, 0), DistributionMode.STORE_SOLAR: (0, 0, 0), DistributionMode.INDIVIDUAL: (0, None, 1)}
+SMART_MODE: dict[DistributionMode, tuple[int | None, int | None, int | None]] = {DistributionMode.OFF: (None, None, None), DistributionMode.MANUAL: (0, None, 1), DistributionMode.SMART: (1, 1, 1), DistributionMode.SMART_DISCHARGING: (1, 1, 1), DistributionMode.SMART_CHARGING: (0, 0, 0), DistributionMode.STORE_SOLAR: (0, 0, 0), DistributionMode.INDIVIDUAL: (0, None, 1), DistributionMode.SMART_PASSTHROUGH: (1, 1, 1)}
 
 
 def _limits(watts: int) -> dict:
@@ -281,6 +281,9 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             return self.power_actual
         watts = self.clamp(watts)
         watts = max(-self.charge_max_power, watts)
+        # passthrough: the device delivers at least its own solar, so none of it is stored; a bypassing device adds its solar below already
+        if mode == DistributionMode.SMART_PASSTHROUGH and not self.bypass:
+            watts = max(watts, min(self.solar, self.power_profile[0].power))
 
         # the off-grid socket's smartMode follows the fleet mode, on its own write apart from the setpoint
         self.smart_mode_follow(watts, mode)
