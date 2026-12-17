@@ -724,6 +724,14 @@
         "name": "P1-bron",
         "description": "Hoe het netvermogen gelezen wordt. Auto leidt het af uit de sensoren van de P1-meter; bij total of consumed + produced kies je de sensoren zelf."
       },
+      "strategy": {
+        "name": "Optimalisatie",
+        "description": "Wat het plan minimaliseert: de kosten, of wat er van het net komt. Bij minimaliseer verbruik telt elke kWh van het net met de weging bovenop zijn prijs."
+      },
+      "grid_weight": {
+        "name": "Weging netaankoop",
+        "description": "Euro per kWh bovenop de prijs van een kWh van het net, alleen voor het plan: geen echte kosten. 10 haalt zo weinig mogelijk van het net; 0,2 tot 0,5 handelt minder maar koopt nog als dat goed betaalt; 0 is gelijk aan minimaliseer kosten."
+      },
       "p1_total": {
         "name": "Netvermogen",
         "description": "De sensor met het netto netvermogen: positief is afname, negatief is teruglevering."
@@ -1436,6 +1444,7 @@
         "limit_own_solar": "Eigen panelen {name} vol benut",
         "limit_phase": "Fase {name} vol",
         "objective": "Goedkoopste plan: inkoop − verkoop + slijtage + comfortboete − restwaarde accu's",
+        "objective_consumption": "Minste netaankoop: inkoop + weging {w} − verkoop + slijtage + comfortboete − restwaarde accu's; de weging is geen echte kost",
         "packs_note": "kw = kwartieren; bedrag = wat een kWh meer zou opleveren",
         "plan_cost": "Plan {hours} uur kost",
         "plan_revenue": "Plan {hours} uur levert op",

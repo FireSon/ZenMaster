@@ -724,6 +724,14 @@
         "name": "Źródło P1",
         "description": "Jak odczytywana jest moc sieci. Auto wyprowadza ją z czujników licznika P1; przy total lub consumed + produced czujniki wybierasz samodzielnie."
       },
+      "strategy": {
+        "name": "Optymalizacja",
+        "description": "Co plan minimalizuje: koszt albo pobór z sieci. Przy minimalizacji poboru każda kWh z sieci liczy się z wagą doliczoną do jej ceny."
+      },
+      "grid_weight": {
+        "name": "Waga poboru z sieci",
+        "description": "Euro za kWh doliczane do ceny kWh z sieci, tylko dla planu: nie jest to rzeczywisty koszt. 10 pobiera z sieci jak najmniej; 0,2 do 0,5 handluje mniej, ale nadal kupuje, gdy to się opłaca; 0 odpowiada minimalizacji kosztów."
+      },
       "p1_total": {
         "name": "Moc sieci",
         "description": "Czujnik z mocą netto sieci: dodatnia to pobór, ujemna to oddawanie."

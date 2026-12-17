@@ -724,6 +724,14 @@
         "name": "P1 source",
         "description": "How the grid power is read. Auto derives it from the sensors of the P1 meter; with total or consumed + produced you pick the sensors yourself."
       },
+      "strategy": {
+        "name": "Optimization",
+        "description": "What the plan minimizes: the cost, or what comes from the grid. Under minimize consumption every kWh from the grid counts with the weight on top of its price."
+      },
+      "grid_weight": {
+        "name": "Grid weight",
+        "description": "Euro per kWh on top of the price of a kWh from the grid, for the plan only: no real cost. 10 takes as little as possible from the grid; 0.2 to 0.5 trades less but still buys when that pays well; 0 equals minimize cost."
+      },
       "p1_total": {
         "name": "Grid power",
         "description": "The sensor with the net grid power: positive is import, negative is export."
@@ -1436,6 +1444,7 @@
         "limit_own_solar": "Own panels {name} fully used",
         "limit_phase": "Phase {name} full",
         "objective": "Cheapest plan: buy − sell + wear + comfort penalty − residual value of the batteries",
+        "objective_consumption": "Least from the grid: buy + weight {w} − sell + wear + comfort penalty − residual value of the batteries; the weight is no real cost",
         "packs_note": "q = quarters; amount = what one kWh more would bring",
         "plan_cost": "Plan {hours} h costs",
         "plan_revenue": "Plan {hours} h earns",

@@ -32,7 +32,7 @@ def fleet(live: DistributionEntry, values: dict[str, dict[str, Any]]) -> Distrib
 
     # a stand for the distribution with what the plan reads of it; of its entities only the surplus, by its entity id
     entities = {"surplus": Stand(entity_id=getattr(real.entities.get("surplus"), "entity_id", None))}
-    distribution = Stand(device_id=real.device_id, name=real.name, max_kw=real.max_kw, phases=real.phases, max_output=real.max_output, allow_export=real.allow_export, devices=batteries, optimize=False, plan_rank={}, _restore=[], entities=entities)
+    distribution = Stand(device_id=real.device_id, name=real.name, max_kw=real.max_kw, phases=real.phases, max_output=real.max_output, strategy=real.strategy, grid_weight=real.grid_weight, allow_export=real.allow_export, devices=batteries, optimize=False, plan_rank={}, _restore=[], entities=entities)
     vars(distribution).update(values.get("distribution", {}))
 
     # the entry on the stand, with every plain value of the live entry as a deep copy and the values the caller wants different last

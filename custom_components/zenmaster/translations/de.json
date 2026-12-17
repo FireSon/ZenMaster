@@ -724,6 +724,14 @@
         "name": "P1-Quelle",
         "description": "Wie die Netzleistung gelesen wird. Auto leitet sie aus den Sensoren des P1-Zählers ab; bei total oder consumed + produced wählst du die Sensoren selbst."
       },
+      "strategy": {
+        "name": "Optimierung",
+        "description": "Was der Plan minimiert: die Kosten oder den Netzbezug. Bei Netzbezug minimieren zählt jede kWh aus dem Netz mit der Gewichtung zusätzlich zu ihrem Preis."
+      },
+      "grid_weight": {
+        "name": "Gewichtung Netzbezug",
+        "description": "Euro pro kWh zusätzlich zum Preis einer kWh aus dem Netz, nur für den Plan: keine echten Kosten. 10 bezieht so wenig wie möglich aus dem Netz; 0,2 bis 0,5 handelt weniger, kauft aber noch, wenn es sich lohnt; 0 entspricht Kosten minimieren."
+      },
       "p1_total": {
         "name": "Netzleistung",
         "description": "Der Sensor mit der Netto-Netzleistung: positiv ist Bezug, negativ ist Einspeisung."
