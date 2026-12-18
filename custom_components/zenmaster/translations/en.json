@@ -635,6 +635,18 @@
       },
       "arm": {
         "name": "Arm"
+      },
+      "maximum": {
+        "name": "Maximum"
+      },
+      "ready_by": {
+        "name": "Ready by"
+      },
+      "price": {
+        "name": "Price"
+      },
+      "solar": {
+        "name": "Solar"
       }
     },
     "update": {
@@ -1071,7 +1083,11 @@
       "skip": "Skip",
       "start": "Start",
       "stop": "Stop",
-      "arm": "Arm"
+      "arm": "Arm",
+      "maximum": "Maximum",
+      "ready_by": "Ready by",
+      "price": "Price",
+      "solar": "Solar"
     },
     "button": {
       "detect_phase": "Determine phase from history",
@@ -1281,7 +1297,7 @@
         "consumer": "Consumer",
         "dishwasher": "Dishwasher",
         "dryer": "Dryer",
-        "electric_vehicle": "Charging point",
+        "electric_vehicle": "Electric vehicle",
         "heating_heat_pump": "Heat pump",
         "house": "Heat pump",
         "pool": "Pool",

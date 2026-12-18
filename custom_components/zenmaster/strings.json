@@ -587,6 +587,18 @@
       "arm": {
         "name": "Arm"
       },
+      "maximum": {
+        "name": "Maximum"
+      },
+      "ready_by": {
+        "name": "Ready by"
+      },
+      "price": {
+        "name": "Price"
+      },
+      "solar": {
+        "name": "Solar"
+      },
       "start": {
         "name": "Start"
       },

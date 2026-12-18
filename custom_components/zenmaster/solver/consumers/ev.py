@@ -4,7 +4,7 @@ import time
 from datetime import datetime
 from enum import IntEnum
 
-from ..solver import EntryStatus, LpSolver, SolverEntry
+from ..solver import Action, EntryStatus, LpSolver, SolverEntry
 from ...config import ConfigField
 from ...consumer import HEAD, MANAGE, TAIL, ConsumerDevice
 from ...const import Phase, time_to_slot, watt_factor
@@ -42,6 +42,9 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
         ConfigField("min_power_kw", {"number": {"mode": "box", "step": 0.1, "unit_of_measurement": "kW"}}, section_key="expert"),
         *TAIL,
     ]
+    # the row: the car's SoC, its departure target and its charge mode, and a button per charge mode (V2H is not built)
+    TILES = ["soc_entity", "soc_target", "ev_charge_mode"]
+    ACTIONS = [Action("maximum", "Maximum", "bolt"), Action("ready_by", "Ready by", "clock"), Action("price", "Price", "euro"), Action("solar", "Solar", "sun")]
 
     def __init__(self):
         super().__init__()
@@ -83,6 +86,11 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
             self.hass.async_create_task(switch)
         factor = watt_factor(self.hass.states.get(self.charge_power_entity), self.phase)
         return self.hass.services.async_call(self.charge_power_entity.split(".")[0], "set_value", {"entity_id": self.charge_power_entity, "value": round(1000 * kw / factor, 2)}, blocking=False)
+
+    async def command(self, hass, action: str) -> None:
+        # a mode button: the charge mode select gets that mode, as if it was picked in HA
+        select = self.entities["ev_charge_mode"]
+        await select.async_select_option(select._options[ChargeMode[action]])
 
     def release(self) -> None:
         # hand the charger back: without a plan there is no limit on it, so it may charge at full power

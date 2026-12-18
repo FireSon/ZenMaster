@@ -635,6 +635,18 @@
       },
       "arm": {
         "name": "Klaarzetten"
+      },
+      "maximum": {
+        "name": "Maximaal"
+      },
+      "ready_by": {
+        "name": "Klaar om"
+      },
+      "price": {
+        "name": "Prijs"
+      },
+      "solar": {
+        "name": "Zon"
       }
     },
     "update": {
@@ -1071,7 +1083,11 @@
       "skip": "Overslaan",
       "start": "Start",
       "stop": "Stop",
-      "arm": "Klaarzetten"
+      "arm": "Klaarzetten",
+      "maximum": "Maximaal",
+      "ready_by": "Klaar om",
+      "price": "Prijs",
+      "solar": "Zon"
     },
     "button": {
       "detect_phase": "Bepaal fase uit de historie",
@@ -1281,7 +1297,7 @@
         "consumer": "Verbruiker",
         "dishwasher": "Vaatwasser",
         "dryer": "Droger",
-        "electric_vehicle": "Laadpaal",
+        "electric_vehicle": "Elektrische auto",
         "heating_heat_pump": "Warmtepomp",
         "house": "Warmtepomp",
         "pool": "Zwembad",

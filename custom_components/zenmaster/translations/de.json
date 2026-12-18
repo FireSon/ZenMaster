@@ -635,6 +635,18 @@
       },
       "arm": {
         "name": "Bereitstellen"
+      },
+      "maximum": {
+        "name": "Maximal"
+      },
+      "ready_by": {
+        "name": "Fertig um"
+      },
+      "price": {
+        "name": "Preis"
+      },
+      "solar": {
+        "name": "Sonne"
       }
     },
     "update": {
@@ -1071,7 +1083,11 @@
       "skip": "Überspringen",
       "start": "Start",
       "stop": "Stopp",
-      "arm": "Bereitstellen"
+      "arm": "Bereitstellen",
+      "maximum": "Maximal",
+      "ready_by": "Fertig um",
+      "price": "Preis",
+      "solar": "Sonne"
     },
     "button": {
       "detect_phase": "Phase aus Verlauf ermitteln",
@@ -1281,7 +1297,7 @@
         "consumer": "Verbraucher",
         "dishwasher": "Geschirrspüler",
         "dryer": "Trockner",
-        "electric_vehicle": "Ladepunkt",
+        "electric_vehicle": "Elektrofahrzeug",
         "heating_heat_pump": "Wärmepumpe",
         "house": "Wärmepumpe",
         "pool": "Pool",

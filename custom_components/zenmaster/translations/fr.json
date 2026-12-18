@@ -635,6 +635,18 @@
       },
       "arm": {
         "name": "Préparer"
+      },
+      "maximum": {
+        "name": "Maximum"
+      },
+      "ready_by": {
+        "name": "Prêt à"
+      },
+      "price": {
+        "name": "Prix"
+      },
+      "solar": {
+        "name": "Solaire"
       }
     },
     "update": {
@@ -1071,7 +1083,11 @@
       "skip": "Passer",
       "start": "Démarrer",
       "stop": "Arrêter",
-      "arm": "Préparer"
+      "arm": "Préparer",
+      "maximum": "Maximum",
+      "ready_by": "Prêt à",
+      "price": "Prix",
+      "solar": "Solaire"
     },
     "button": {
       "detect_phase": "Déterminer la phase depuis l'historique",
@@ -1281,7 +1297,7 @@
         "consumer": "Consommateur",
         "dishwasher": "Lave-vaisselle",
         "dryer": "Sèche-linge",
-        "electric_vehicle": "Point de charge",
+        "electric_vehicle": "Voiture électrique",
         "heating_heat_pump": "Pompe à chaleur",
         "house": "Pompe à chaleur",
         "pool": "Piscine",
