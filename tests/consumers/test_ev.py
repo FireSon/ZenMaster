@@ -233,3 +233,43 @@ def test_write_converts_kw_to_the_unit_of_the_charger(unit: str, value: float) -
     ev = _ev(lp, ChargeMode.price, unit=unit)
     ev._write(4.2)  # the fake records the call at once
     assert ev.hass.written == [value]
+
+
+T0 = 1_797_600_000.0  # an epoch Windows can turn into a local time
+
+def _metered(monkeypatch, readings: list[tuple[float, float]], unit: str = "kWh", plugged: bool = True) -> ElectricVehicle:
+    # a car on a charger with an energy meter; every reading is handed in at its own time
+    lp = _lp()
+    ev = _ev(lp, ChargeMode.price, plugged=plugged)
+    ev.energy_entity, ev.connected = "sensor.meter", plugged
+    for at, value in readings:
+        ev.hass.entities["sensor.meter"] = SimpleNamespace(state=str(value), attributes={"unit_of_measurement": unit})
+        monkeypatch.setattr(time, "time", lambda at=at: at)
+        ev.on_energy(str(value))
+    return ev
+
+
+@pytest.mark.parametrize(("unit", "scale"), [("kWh", 1.0), ("Wh", 1000.0)])
+def test_the_soc_moves_on_with_the_meter_after_a_report(monkeypatch, unit: str, scale: float) -> None:
+    ev = _metered(monkeypatch, [(T0 + 1000.0, 10.0 * scale)], unit)
+    ev.on_soc(50.0)
+    ev.hass.entities["sensor.meter"].state = str(16.0 * scale)
+    monkeypatch.setattr(time, "time", lambda: T0 + 2000.0)
+    ev.on_energy(str(16.0 * scale))
+    assert ev.current_soc == pytest.approx(0.5 + 6.0 * 0.9 / 60.0)
+
+
+def test_a_late_report_counts_the_meter_from_when_the_car_measured(monkeypatch) -> None:
+    ev = _metered(monkeypatch, [(T0 + 1000.0, 10.0), (T0 + 2000.0, 16.0), (T0 + 3000.0, 22.0)])
+    ev.soc_entity = "sensor.soc"
+    ev.hass.entities["sensor.soc"] = SimpleNamespace(state="0", attributes={"data_captured_at": datetime.fromtimestamp(T0 + 2000.0).astimezone().isoformat()})
+    ev.on_soc(55.0)
+    assert ev.current_soc == pytest.approx(0.55 + 6.0 * 0.9 / 60.0)
+
+
+def test_the_meter_counts_only_while_this_car_is_on_the_cable(monkeypatch) -> None:
+    ev = _metered(monkeypatch, [(T0 + 1000.0, 10.0), (T0 + 2000.0, 16.0)], plugged=False)
+    ev.soc_entity = "sensor.soc"
+    ev.hass.entities["sensor.soc"] = SimpleNamespace(state="0", attributes={"data_captured_at": datetime.fromtimestamp(T0 + 500.0).astimezone().isoformat()})
+    ev.on_soc(40.0)
+    assert ev.current_soc == pytest.approx(0.40)

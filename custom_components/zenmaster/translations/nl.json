@@ -98,6 +98,7 @@
                 "connected_entity": "Aangesloten",
                 "car_connected_entity": "Auto meldt aangesloten",
                 "pause_switch": "Pauzeschakelaar",
+                "energy_entity": "Energiemeter van de lader",
                 "power_entity": "Vermogensmeting"
               },
               "data_description": {
@@ -106,6 +107,7 @@
                 "connected_entity": "Binary sensor die aangeeft of de kabel is aangesloten.",
                 "car_connected_entity": "Binary sensor van de auto zelf die aangeeft dat hij aan deze lader hangt. Bij meer auto's aan één lader bepaalt hij welke auto laadt; hij telt ook als de lader zijn kabel niet meldt.",
                 "pause_switch": "Schakelaar die het laden pauzeert; aan is pauze. Leeg betekent dat de lader stopt op een laadvermogen van 0.",
+                "energy_entity": "Energieteller (kWh of Wh) van de lader. Tussen twee SoC-meldingen van de auto loopt de SoC mee met wat hij telt, met 90% rendement.",
                 "power_entity": "Sensor met het elektrische vermogen of de stroom van dit apparaat. Ampere wordt met de fase naar watt omgerekend."
               }
             }
@@ -129,6 +131,7 @@
                 "connected_entity": "Aangesloten",
                 "car_connected_entity": "Auto meldt aangesloten",
                 "pause_switch": "Pauzeschakelaar",
+                "energy_entity": "Energiemeter van de lader",
                 "power_entity": "Vermogensmeting"
               },
               "data_description": {
@@ -137,6 +140,7 @@
                 "connected_entity": "Binary sensor die aangeeft of de kabel is aangesloten.",
                 "car_connected_entity": "Binary sensor van de auto zelf die aangeeft dat hij aan deze lader hangt. Bij meer auto's aan één lader bepaalt hij welke auto laadt; hij telt ook als de lader zijn kabel niet meldt.",
                 "pause_switch": "Schakelaar die het laden pauzeert; aan is pauze. Leeg betekent dat de lader stopt op een laadvermogen van 0.",
+                "energy_entity": "Energieteller (kWh of Wh) van de lader. Tussen twee SoC-meldingen van de auto loopt de SoC mee met wat hij telt, met 90% rendement.",
                 "power_entity": "Sensor met het elektrische vermogen of de stroom van dit apparaat. Ampere wordt met de fase naar watt omgerekend."
               }
             }
@@ -946,6 +950,10 @@
       "pause_switch": {
         "name": "Pauzeschakelaar",
         "description": "Schakelaar die het laden pauzeert; aan is pauze. Leeg betekent dat de lader stopt op een laadvermogen van 0."
+      },
+      "energy_entity": {
+        "name": "Energiemeter van de lader",
+        "description": "Energieteller (kWh of Wh) van de lader. Tussen twee SoC-meldingen van de auto loopt de SoC mee met wat hij telt, met 90% rendement."
       },
       "departure_time": {
         "name": "Vertrektijd",

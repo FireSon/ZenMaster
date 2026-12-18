@@ -98,6 +98,7 @@
                 "connected_entity": "Branché",
                 "car_connected_entity": "La voiture signale le branchement",
                 "pause_switch": "Interrupteur de pause",
+                "energy_entity": "Compteur d'énergie de la borne",
                 "power_entity": "Mesure de puissance"
               },
               "data_description": {
@@ -106,6 +107,7 @@
                 "connected_entity": "Capteur binaire qui indique si le câble est branché.",
                 "car_connected_entity": "Capteur binaire de la voiture elle-même indiquant qu'elle est sur ce chargeur. Avec plusieurs voitures sur un chargeur, il détermine laquelle charge ; il compte aussi lorsque le chargeur ne signale pas son câble.",
                 "pause_switch": "Interrupteur qui met la charge en pause ; activé signifie en pause. Vide signifie que le chargeur s'arrête sur une puissance de charge de 0.",
+                "energy_entity": "Compteur d'énergie (kWh ou Wh) de la borne. Entre deux relevés de SoC de la voiture, le SoC avance avec ce qu'il compte, avec un rendement de 90 %.",
                 "power_entity": "Capteur de la puissance électrique ou du courant de cet appareil. Les ampères sont convertis en watts à l'aide de la phase."
               }
             }
@@ -129,6 +131,7 @@
                 "connected_entity": "Branché",
                 "car_connected_entity": "La voiture signale le branchement",
                 "pause_switch": "Interrupteur de pause",
+                "energy_entity": "Compteur d'énergie de la borne",
                 "power_entity": "Mesure de puissance"
               },
               "data_description": {
@@ -137,6 +140,7 @@
                 "connected_entity": "Capteur binaire qui indique si le câble est branché.",
                 "car_connected_entity": "Capteur binaire de la voiture elle-même indiquant qu'elle est sur ce chargeur. Avec plusieurs voitures sur un chargeur, il détermine laquelle charge ; il compte aussi lorsque le chargeur ne signale pas son câble.",
                 "pause_switch": "Interrupteur qui met la charge en pause ; activé signifie en pause. Vide signifie que le chargeur s'arrête sur une puissance de charge de 0.",
+                "energy_entity": "Compteur d'énergie (kWh ou Wh) de la borne. Entre deux relevés de SoC de la voiture, le SoC avance avec ce qu'il compte, avec un rendement de 90 %.",
                 "power_entity": "Capteur de la puissance électrique ou du courant de cet appareil. Les ampères sont convertis en watts à l'aide de la phase."
               }
             }
@@ -946,6 +950,10 @@
       "pause_switch": {
         "name": "Interrupteur de pause",
         "description": "Interrupteur qui met la charge en pause ; activé signifie en pause. Vide signifie que le chargeur s'arrête sur une puissance de charge de 0."
+      },
+      "energy_entity": {
+        "name": "Compteur d'énergie de la borne",
+        "description": "Compteur d'énergie (kWh ou Wh) de la borne. Entre deux relevés de SoC de la voiture, le SoC avance avec ce qu'il compte, avec un rendement de 90 %."
       },
       "departure_time": {
         "name": "Heure de départ",

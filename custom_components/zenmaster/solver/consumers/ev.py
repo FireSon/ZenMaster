@@ -10,6 +10,8 @@ from ...consumer import HEAD, MANAGE, TAIL, ConsumerDevice
 from ...const import Phase, time_to_slot, watt_factor
 
 _STEP_S = 30  # Solar follows the surplus at most once per this many seconds
+EV_EFF = 0.9  # of what the charger's meter counts, this much reaches the car's battery (Jan, 2026-12-19)
+_COUNTER_S = 2 * 86400  # how long the meter readings are kept, to find the reading at the time of a late SoC report
 
 
 class ChargeMode(IntEnum):
@@ -31,6 +33,7 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
         ConfigField("car_connected_entity", {"entity": {}}, cast=str, required=False, section_key="link"),
         ConfigField("power_entity", {"entity": {}}, cast=str, required=False, section_key="link"),
         ConfigField("pause_switch", {"entity": {"domain": "switch"}}, cast=str, required=False, section_key="link"),
+        ConfigField("energy_entity", {"entity": {"filter": [{"domain": "sensor", "device_class": "energy"}]}}, cast=str, required=False, section_key="link"),
         MANAGE,
         ConfigField("departure_time", {"time": {}}, section_key="behaviour"),
         ConfigField("ev_charge_mode", {"select": {"options": [{"value": "1", "label": "Maximum"}, {"value": "2", "label": "Ready by"}, {"value": "3", "label": "Price"}, {"value": "4", "label": "Solar"}, {"value": "5", "label": "V2H"}]}}, section_key="behaviour"),
@@ -54,7 +57,10 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
         self.connected_entity = ""
         self.car_connected_entity = ""
         self.pause_switch = ""
+        self.energy_entity = ""  # the charger's energy meter: the SoC moves on with what it counts between two reports of the car
         self.current_soc = 0.0
+        self._base: tuple[float, float] | None = None  # the last SoC the car reported (0-1) and when it measured it
+        self._counter: list[tuple[float, float, bool]] = []  # the meter readings: time, kWh, and whether this car was on the cable
         self.connected = False  # the cable: read from HA each run, set from outside for a solver without HA
         self._cars: list = [self]  # the cars on this charger, this one included
         self.capacity_kwh = 0.0
@@ -100,12 +106,43 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
     def entry_config(self, lp: LpSolver):
         self.ev_charge_mode = ChargeMode(self.ev_charge_mode)  # accept the plain int value coming from the config
         self.ev_power = lp.data(self.id + "_power", "kW")
-        lp.track(self.soc_entity, lambda v: setattr(self, "current_soc", v / 100.0))  # HA reports %, we hold a 0-1 fraction; without a sensor the car counts as empty
+        # the meter first, so the reading of now is there when the SoC is read; without a sensor the car counts as empty
+        lp.track(self.energy_entity, self.on_energy, raw=True)
+        lp.track(self.soc_entity, self.on_soc)
         # Solar follows the live surplus of the distribution within the quarter
         if (distribution := lp.globals.get("price_device")) is not None:
             lp.track(distribution.entities["surplus"].entity_id, self.on_surplus)
         # the charger back after its restart gets the plan of this quarter at once
         lp.track(self.charge_power_entity, lambda _state: self.hass.async_create_task(self.apply_power()), back=True)
+
+    def on_soc(self, percent: float) -> None:
+        # a report of the car: the new base, at the time the car measured it when its sensor tells (data_captured_at), else the moment HA got it
+        stamp = getattr(self.hass.states.get(self.soc_entity), "attributes", {}).get("data_captured_at")
+        try:
+            when = datetime.fromisoformat(stamp).timestamp() if stamp else time.time()
+        except (ValueError, TypeError):
+            when = time.time()
+        self._base = (percent / 100.0, when)  # HA reports %, we hold a 0-1 fraction
+        self._estimate()
+
+    def on_energy(self, state: str) -> None:
+        # a meter reading in kWh, kept with whether this car is on the cable now
+        unit = getattr(self.hass.states.get(self.energy_entity), "attributes", {}).get("unit_of_measurement")
+        try:
+            kwh = float(state) / (1000.0 if unit == "Wh" else 1.0)
+        except ValueError:
+            return
+        now = time.time()
+        self._counter = [r for r in self._counter if r[0] > now - _COUNTER_S] + [(now, kwh, self.connected)]
+        self._estimate()
+
+    def _estimate(self) -> None:
+        # the SoC = the last report plus what the meter counted into this car since the car measured it, after the loss of charging
+        if self._base is None:
+            return
+        soc, when = self._base
+        added = sum(max(0.0, b[1] - a[1]) for a, b in zip(self._counter, self._counter[1:]) if b[0] > when and b[2])
+        self.current_soc = min(1.0, soc + added * EV_EFF / self.capacity_kwh) if self.capacity_kwh else soc
 
     def on_surplus(self, watts: float) -> None:
         # Solar in a planned quarter: every 30 s the car takes its draw plus the mean surplus of those 30 s, at least min_power_kw

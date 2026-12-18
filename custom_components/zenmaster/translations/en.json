@@ -98,6 +98,7 @@
                 "connected_entity": "Connected",
                 "car_connected_entity": "Car reports connected",
                 "pause_switch": "Pause switch",
+                "energy_entity": "Charger energy meter",
                 "power_entity": "Power measurement"
               },
               "data_description": {
@@ -106,6 +107,7 @@
                 "connected_entity": "Binary sensor that tells whether the cable is connected.",
                 "car_connected_entity": "Binary sensor of the car itself that tells it is on this charger. With more cars on one charger it decides which one charges; it also counts when the charger does not report its cable.",
                 "pause_switch": "Switch that pauses charging; on is paused. Empty means the charger stops on a charge power of 0.",
+                "energy_entity": "Energy counter (kWh or Wh) of the charger. Between two SoC reports of the car the SoC moves on with what it counts, at 90% efficiency.",
                 "power_entity": "Sensor with the electrical power or the current of this device. Amperes are converted to watts using the phase."
               }
             }
@@ -129,6 +131,7 @@
                 "connected_entity": "Connected",
                 "car_connected_entity": "Car reports connected",
                 "pause_switch": "Pause switch",
+                "energy_entity": "Charger energy meter",
                 "power_entity": "Power measurement"
               },
               "data_description": {
@@ -137,6 +140,7 @@
                 "connected_entity": "Binary sensor that tells whether the cable is connected.",
                 "car_connected_entity": "Binary sensor of the car itself that tells it is on this charger. With more cars on one charger it decides which one charges; it also counts when the charger does not report its cable.",
                 "pause_switch": "Switch that pauses charging; on is paused. Empty means the charger stops on a charge power of 0.",
+                "energy_entity": "Energy counter (kWh or Wh) of the charger. Between two SoC reports of the car the SoC moves on with what it counts, at 90% efficiency.",
                 "power_entity": "Sensor with the electrical power or the current of this device. Amperes are converted to watts using the phase."
               }
             }
@@ -946,6 +950,10 @@
       "pause_switch": {
         "name": "Pause switch",
         "description": "Switch that pauses charging; on is paused. Empty means the charger stops on a charge power of 0."
+      },
+      "energy_entity": {
+        "name": "Charger energy meter",
+        "description": "Energy counter (kWh or Wh) of the charger. Between two SoC reports of the car the SoC moves on with what it counts, at 90% efficiency."
       },
       "departure_time": {
         "name": "Departure time",

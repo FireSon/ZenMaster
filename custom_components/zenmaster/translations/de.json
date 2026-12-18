@@ -98,6 +98,7 @@
                 "connected_entity": "Angeschlossen",
                 "car_connected_entity": "Auto meldet angeschlossen",
                 "pause_switch": "Pausenschalter",
+                "energy_entity": "Energiezähler der Ladestation",
                 "power_entity": "Leistungsmessung"
               },
               "data_description": {
@@ -106,6 +107,7 @@
                 "connected_entity": "Binärsensor, der meldet, ob das Kabel angeschlossen ist.",
                 "car_connected_entity": "Binärsensor des Autos selbst, der meldet, dass es an diesem Ladegerät hängt. Bei mehreren Autos an einem Ladegerät bestimmt er, welches lädt; er zählt auch, wenn das Ladegerät sein Kabel nicht meldet.",
                 "pause_switch": "Schalter, der das Laden pausiert; ein bedeutet Pause. Leer bedeutet, dass das Ladegerät bei einer Ladeleistung von 0 stoppt.",
+                "energy_entity": "Energiezähler (kWh oder Wh) der Ladestation. Zwischen zwei SoC-Meldungen des Autos läuft der SoC mit dem Gezählten mit, bei 90 % Wirkungsgrad.",
                 "power_entity": "Sensor mit der elektrischen Leistung oder dem Strom dieses Geräts. Ampere wird über die Phase in Watt umgerechnet."
               }
             }
@@ -129,6 +131,7 @@
                 "connected_entity": "Angeschlossen",
                 "car_connected_entity": "Auto meldet angeschlossen",
                 "pause_switch": "Pausenschalter",
+                "energy_entity": "Energiezähler der Ladestation",
                 "power_entity": "Leistungsmessung"
               },
               "data_description": {
@@ -137,6 +140,7 @@
                 "connected_entity": "Binärsensor, der meldet, ob das Kabel angeschlossen ist.",
                 "car_connected_entity": "Binärsensor des Autos selbst, der meldet, dass es an diesem Ladegerät hängt. Bei mehreren Autos an einem Ladegerät bestimmt er, welches lädt; er zählt auch, wenn das Ladegerät sein Kabel nicht meldet.",
                 "pause_switch": "Schalter, der das Laden pausiert; ein bedeutet Pause. Leer bedeutet, dass das Ladegerät bei einer Ladeleistung von 0 stoppt.",
+                "energy_entity": "Energiezähler (kWh oder Wh) der Ladestation. Zwischen zwei SoC-Meldungen des Autos läuft der SoC mit dem Gezählten mit, bei 90 % Wirkungsgrad.",
                 "power_entity": "Sensor mit der elektrischen Leistung oder dem Strom dieses Geräts. Ampere wird über die Phase in Watt umgerechnet."
               }
             }
@@ -946,6 +950,10 @@
       "pause_switch": {
         "name": "Pausenschalter",
         "description": "Schalter, der das Laden pausiert; ein bedeutet Pause. Leer bedeutet, dass das Ladegerät bei einer Ladeleistung von 0 stoppt."
+      },
+      "energy_entity": {
+        "name": "Energiezähler der Ladestation",
+        "description": "Energiezähler (kWh oder Wh) der Ladestation. Zwischen zwei SoC-Meldungen des Autos läuft der SoC mit dem Gezählten mit, bei 90 % Wirkungsgrad."
       },
       "departure_time": {
         "name": "Abfahrtszeit",
