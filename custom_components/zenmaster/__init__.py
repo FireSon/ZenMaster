@@ -2,13 +2,20 @@ from __future__ import annotations
 
 import importlib
 import logging
+from contextlib import suppress
 
-from .const import DOMAIN
+from homeassistant.components import persistent_notification
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryDisabler, ConfigEntryState, OperationNotAllowed
+from homeassistant.core import callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+from .const import DOMAIN, PANEL_TITLE
 from .entity import migrate_unique_ids
 from .log import LOGGER
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "number", "binary_sensor", "select", "switch", "button", "time", "update"]
+ZENDURE_HA = "zendure_ha"  # the Zendure-HA integration; in the entry's data the id of its entry that ZenMaster disabled
 
 
 async def async_remove_config_entry_device(hass, entry, device) -> bool:
@@ -24,6 +31,35 @@ async def async_migrate_entry(hass, entry) -> bool:
     return True
 
 
+async def zendure_ha_off(hass, entry) -> None:
+    # Zendure-HA logs in to the Zendure cloud with the same client id and steers the same batteries: disabled as long as ZenMaster is active
+    for other in hass.config_entries.async_entries(ZENDURE_HA, include_ignore=False, include_disabled=False):
+        hass.config_entries.async_update_entry(entry, data={**entry.data, ZENDURE_HA: other.entry_id})
+        with suppress(OperationNotAllowed):
+            await hass.config_entries.async_set_disabled_by(other.entry_id, ConfigEntryDisabler.USER)
+        # one that does not unload keeps running until Home Assistant restarts
+        restart = "" if other.state is ConfigEntryState.NOT_LOADED else " It could not be stopped, restart Home Assistant to finish this."
+        _LOGGER.warning("Zendure-HA is disabled while ZenMaster is active.%s", restart)
+        persistent_notification.async_create(hass, f"The Zendure-HA integration is disabled, because it uses the same Zendure cloud connection and controls the same batteries as ZenMaster. It is enabled again when you disable or remove ZenMaster.{restart}", PANEL_TITLE, f"{DOMAIN}_{ZENDURE_HA}")
+
+
+async def zendure_ha_on(hass, entry) -> None:
+    # ZenMaster stops: Zendure-HA back on, only when ZenMaster disabled it
+    if (other_id := entry.data.get(ZENDURE_HA)) is None:
+        return
+    # a removed entry is no longer known and cannot be updated
+    if hass.config_entries.async_get_entry(entry.entry_id) is not None:
+        hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != ZENDURE_HA})
+    persistent_notification.async_dismiss(hass, f"{DOMAIN}_{ZENDURE_HA}")
+    if hass.config_entries.async_get_entry(other_id) is not None:
+        with suppress(OperationNotAllowed):
+            await hass.config_entries.async_set_disabled_by(other_id, None)
+
+
+async def async_remove_entry(hass, entry) -> None:
+    await zendure_ha_on(hass, entry)
+
+
 async def async_setup_entry(hass, entry) -> bool:
     # Import in the executor, not on the loop: paho-mqtt/bleak do blocking I/O at import time.
     module = await hass.async_add_import_executor_job(importlib.import_module, ".coordinator", __package__)
@@ -31,14 +67,31 @@ async def async_setup_entry(hass, entry) -> bool:
     # The platforms must be wired before Coordinator.__init__ registers Distribution's entities.
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator = module.Coordinator(hass, entry)
+
+    # disabling ZenMaster unloads it with disabled_by set, a reload does not; registered first, so it runs after the other unload callbacks
+    @callback
+    def stopped() -> None:
+        if entry.disabled_by:
+            hass.async_create_task(zendure_ha_on(hass, entry))
+
+    # Zendure-HA enabled or added while ZenMaster runs
+    @callback
+    def changed(_change, other) -> None:
+        if other.domain == ZENDURE_HA:
+            hass.async_create_task(zendure_ha_off(hass, entry))
+
+    entry.async_on_unload(stopped)
     try:
+        await zendure_ha_off(hass, entry)
         await coordinator.async_setup()
     except Exception:
         # no unload follows a failed setup: a broker or connection a driver opened would keep its port for the retry
         for driver in coordinator.drivers.values():
             await driver.unload()
         LOGGER.removeHandler(coordinator.log)
+        await zendure_ha_on(hass, entry)
         raise
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed))
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await _async_register_frontend(hass)
     return True

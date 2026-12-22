@@ -33,14 +33,14 @@ def hass_with(module: SimpleNamespace) -> SimpleNamespace:
     async def forward(_entry, _platforms):
         return None
 
-    return SimpleNamespace(data={}, async_add_import_executor_job=import_module, config_entries=SimpleNamespace(async_forward_entry_setups=forward))
+    return SimpleNamespace(data={}, async_add_import_executor_job=import_module, config_entries=SimpleNamespace(async_forward_entry_setups=forward, async_entries=lambda *_args, **_kwargs: []))
 
 
 async def test_a_failed_setup_stops_the_drivers_it_started() -> None:
     calls: list[str] = []
     hass = hass_with(module_with(calls, fail=True))
     with pytest.raises(RuntimeError):
-        await async_setup_entry(hass, SimpleNamespace(entry_id="entry"))
+        await async_setup_entry(hass, SimpleNamespace(entry_id="entry", data={}, async_on_unload=lambda _func: None))
     assert calls == ["setup", "zendure unload", "victron unload"]
     assert hass.data == {}
 
@@ -53,6 +53,6 @@ async def test_a_setup_that_works_keeps_the_drivers_running(monkeypatch) -> None
         return None
 
     monkeypatch.setattr(integration, "_async_register_frontend", no_frontend)
-    assert await async_setup_entry(hass, SimpleNamespace(entry_id="entry"))
+    assert await async_setup_entry(hass, SimpleNamespace(entry_id="entry", data={}, async_on_unload=lambda _func: None))
     assert calls == ["setup"]
     assert "entry" in hass.data["zenmaster"]
