@@ -4,12 +4,12 @@ import importlib
 import logging
 from contextlib import suppress
 
-from homeassistant.components import persistent_notification
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryDisabler, ConfigEntryState, OperationNotAllowed
 from homeassistant.core import callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN, PANEL_TITLE
+from .const import DOMAIN
 from .entity import migrate_unique_ids
 from .log import LOGGER
 
@@ -37,10 +37,16 @@ async def zendure_ha_off(hass, entry) -> None:
         hass.config_entries.async_update_entry(entry, data={**entry.data, ZENDURE_HA: other.entry_id})
         with suppress(OperationNotAllowed):
             await hass.config_entries.async_set_disabled_by(other.entry_id, ConfigEntryDisabler.USER)
-        # one that does not unload keeps running until Home Assistant restarts
-        restart = "" if other.state is ConfigEntryState.NOT_LOADED else " It could not be stopped, restart Home Assistant to finish this."
-        _LOGGER.warning("Zendure-HA is disabled while ZenMaster is active.%s", restart)
-        persistent_notification.async_create(hass, f"The Zendure-HA integration is disabled, because it uses the same Zendure cloud connection and controls the same batteries as ZenMaster. It is enabled again when you disable or remove ZenMaster.{restart}", PANEL_TITLE, f"{DOMAIN}_{ZENDURE_HA}")
+        _LOGGER.warning("Zendure-HA is disabled while ZenMaster is active")
+        ir.async_delete_issue(hass, DOMAIN, ZENDURE_HA)  # disabled anew: it shows again, also when the user ignored it before
+
+    # the repair issue as long as ZenMaster keeps it disabled, made again at every start: Home Assistant remembers that the user ignored it
+    if (other := hass.config_entries.async_get_entry(entry.data.get(ZENDURE_HA, ""))) is None:
+        ir.async_delete_issue(hass, DOMAIN, ZENDURE_HA)
+        return
+    # one that does not unload keeps running until Home Assistant restarts
+    key = "zendure_ha_disabled" if other.state is ConfigEntryState.NOT_LOADED else "zendure_ha_restart"
+    ir.async_create_issue(hass, DOMAIN, ZENDURE_HA, is_fixable=False, severity=ir.IssueSeverity.WARNING, translation_key=key)
 
 
 async def zendure_ha_on(hass, entry) -> None:
@@ -50,7 +56,7 @@ async def zendure_ha_on(hass, entry) -> None:
     # a removed entry is no longer known and cannot be updated
     if hass.config_entries.async_get_entry(entry.entry_id) is not None:
         hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != ZENDURE_HA})
-    persistent_notification.async_dismiss(hass, f"{DOMAIN}_{ZENDURE_HA}")
+    ir.async_delete_issue(hass, DOMAIN, ZENDURE_HA)
     if hass.config_entries.async_get_entry(other_id) is not None:
         with suppress(OperationNotAllowed):
             await hass.config_entries.async_set_disabled_by(other_id, None)

@@ -1,6 +1,8 @@
 """Zendure-HA is disabled as long as ZenMaster is active, and enabled again when ZenMaster stops."""
 
 import asyncio
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -58,7 +60,8 @@ class World:
     def __init__(self, monkeypatch) -> None:
         self.fail = False
         self.order: list[str] = []
-        self.notes: dict[str, str] = {}
+        self.issues: dict[str, str] = {}  # issue id -> translation key
+        self.ignored = False  # the user ignored the issue; Home Assistant forgets that when the issue is deleted
         self.tasks: list = []
         self.entries = ConfigEntries()
         self.zenmaster = self.entries.add("zen", "zenmaster")
@@ -92,8 +95,15 @@ class World:
         monkeypatch.setattr(integration, "OperationNotAllowed", NotAllowed)
         monkeypatch.setattr(integration, "ConfigEntryDisabler", SimpleNamespace(USER="user"))
         monkeypatch.setattr(integration, "ConfigEntryState", SimpleNamespace(NOT_LOADED="not_loaded"))
-        monkeypatch.setattr(integration, "persistent_notification", SimpleNamespace(async_create=lambda _hass, message, _title, key: self.notes.update({key: message}), async_dismiss=lambda _hass, key: self.notes.pop(key, None)))
+        monkeypatch.setattr(integration, "ir", SimpleNamespace(async_create_issue=self.create_issue, async_delete_issue=self.delete_issue, IssueSeverity=SimpleNamespace(WARNING="warning")))
         self.hass = SimpleNamespace(data={}, async_add_import_executor_job=import_module, config_entries=self.entries, async_create_task=lambda coro: self.tasks.append(asyncio.ensure_future(coro)))
+
+    def create_issue(self, _hass, _domain, issue_id, *, is_fixable, severity, translation_key) -> None:
+        self.issues[issue_id] = translation_key
+
+    def delete_issue(self, _hass, _domain, issue_id) -> None:
+        if self.issues.pop(issue_id, None):
+            self.ignored = False
 
     async def settle(self) -> None:
         while self.tasks:
@@ -125,14 +135,14 @@ async def test_zendure_ha_is_disabled_before_zenmaster_connects(world) -> None:
     await world.start()
     assert other.disabled_by == "user" and other.state == "not_loaded"
     assert world.order == ["connect, other disabled: [True]"]
-    assert "restart" not in next(iter(world.notes.values()))
+    assert world.issues == {ZENDURE_HA: "zendure_ha_disabled"}
 
 
 async def test_without_zendure_ha_nothing_happens(world) -> None:
     world.entries.add("ignored", ZENDURE_HA, source="ignore")
     await world.start()
     await world.stop(disabled=True)
-    assert world.entries.calls == [] and world.notes == {} and world.zenmaster.data == {}
+    assert world.entries.calls == [] and world.issues == {} and world.zenmaster.data == {}
 
 
 async def test_a_reload_leaves_zendure_ha_disabled(world) -> None:
@@ -151,7 +161,7 @@ async def test_zendure_ha_is_enabled_again_when_zenmaster_stops(world, how) -> N
     await world.start()
     await world.stop(**{how: True})
     assert other.disabled_by is None and other.state == "loaded"
-    assert world.notes == {}
+    assert world.issues == {}
     assert world.entries.listeners == []
 
 
@@ -160,7 +170,7 @@ async def test_zendure_ha_the_user_disabled_stays_disabled(world, how) -> None:
     other = world.entries.add("other", ZENDURE_HA, disabled_by="user")
     await world.start()
     await world.stop(**{how: True})
-    assert other.disabled_by == "user" and world.entries.calls == []
+    assert other.disabled_by == "user" and world.entries.calls == [] and world.issues == {}
 
 
 async def test_what_the_user_disables_after_zenmaster_stopped_stays_disabled(world) -> None:
@@ -181,11 +191,48 @@ async def test_zendure_ha_enabled_while_zenmaster_runs_is_disabled_again(world) 
     assert other.disabled_by == "user"
 
 
+async def test_the_issue_is_there_again_after_a_restart_and_stays_ignored(world) -> None:
+    world.entries.add("other", ZENDURE_HA)
+    await world.start()
+    # a restart of Home Assistant: nothing is unloaded, an issue that is not made again does not show, what the user ignored is remembered
+    world.issues.clear()
+    world.entries.listeners.clear()
+    world.zenmaster.unload.clear()
+    world.ignored = True
+    await world.start()
+    assert world.issues == {ZENDURE_HA: "zendure_ha_disabled"} and world.ignored
+
+
+async def test_an_ignored_issue_shows_again_when_zendure_ha_is_disabled_anew(world) -> None:
+    world.entries.add("other", ZENDURE_HA)
+    await world.start()
+    world.ignored = True
+    await world.entries.async_set_disabled_by("other", None)
+    await world.settle()
+    assert world.issues == {ZENDURE_HA: "zendure_ha_disabled"} and not world.ignored
+
+
+async def test_the_issue_goes_when_zendure_ha_is_removed(world) -> None:
+    other = world.entries.add("other", ZENDURE_HA)
+    await world.start()
+    del world.entries.entries["other"]
+    world.entries.listeners[0]("removed", other)
+    await world.settle()
+    assert world.issues == {}
+
+
+def test_every_language_has_the_issue_texts() -> None:
+    folder = Path(integration.__file__).parent
+    for file in (folder / "strings.json", *(folder / "translations").glob("*.json")):
+        issues = json.loads(file.read_text(encoding="utf-8"))["issues"]
+        assert {key: set(texts) for key, texts in issues.items()} == {"zendure_ha_disabled": {"title", "description"}, "zendure_ha_restart": {"title", "description"}}, file.name
+
+
 async def test_zendure_ha_that_does_not_stop_asks_for_a_restart(world) -> None:
     other = world.entries.add("other", ZENDURE_HA)
     world.entries.stuck = True
     await world.start()
-    assert other.disabled_by == "user" and "restart Home Assistant" in next(iter(world.notes.values()))
+    assert other.disabled_by == "user" and world.issues == {ZENDURE_HA: "zendure_ha_restart"}
 
 
 async def test_a_failed_setup_enables_zendure_ha_again(world) -> None:

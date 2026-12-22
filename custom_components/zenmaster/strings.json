@@ -820,5 +820,15 @@
       }
     },
     "section": {}
+  },
+  "issues": {
+    "zendure_ha_disabled": {
+      "title": "Zendure-HA is disabled",
+      "description": "ZenMaster has disabled the Zendure-HA integration, because both use the same Zendure cloud connection and control the same batteries.\n\nThe entities of Zendure-HA are no longer available, so check the dashboards and automations that use them. Zendure-HA is enabled again when you disable or remove ZenMaster."
+    },
+    "zendure_ha_restart": {
+      "title": "Restart Home Assistant to stop Zendure-HA",
+      "description": "ZenMaster has disabled the Zendure-HA integration, because both use the same Zendure cloud connection and control the same batteries. Zendure-HA could not be stopped and is still running.\n\nRestart Home Assistant to stop it."
+    }
   }
 }

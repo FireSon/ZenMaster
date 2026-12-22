@@ -33,7 +33,7 @@ def hass_with(module: SimpleNamespace) -> SimpleNamespace:
     async def forward(_entry, _platforms):
         return None
 
-    return SimpleNamespace(data={}, async_add_import_executor_job=import_module, config_entries=SimpleNamespace(async_forward_entry_setups=forward, async_entries=lambda *_args, **_kwargs: []))
+    return SimpleNamespace(data={}, async_add_import_executor_job=import_module, config_entries=SimpleNamespace(async_forward_entry_setups=forward, async_entries=lambda *_args, **_kwargs: [], async_get_entry=lambda _entry_id: None))
 
 
 async def test_a_failed_setup_stops_the_drivers_it_started() -> None:
