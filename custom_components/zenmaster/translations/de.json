@@ -1409,5 +1409,15 @@
         "empty": "Noch keine Zeilen."
       }
     }
+  },
+  "issues": {
+    "zendure_ha_disabled": {
+      "title": "Zendure-HA ist deaktiviert",
+      "description": "ZenMaster hat die Integration Zendure-HA deaktiviert, weil beide dieselbe Verbindung zur Zendure-Cloud verwenden und dieselben Akkus steuern.\n\nDie Entitäten von Zendure-HA sind nicht mehr verfügbar; prüfe die Dashboards und Automatisierungen, die sie verwenden. Zendure-HA wird wieder aktiviert, wenn du ZenMaster deaktivierst oder entfernst."
+    },
+    "zendure_ha_restart": {
+      "title": "Home Assistant neu starten, um Zendure-HA zu stoppen",
+      "description": "ZenMaster hat die Integration Zendure-HA deaktiviert, weil beide dieselbe Verbindung zur Zendure-Cloud verwenden und dieselben Akkus steuern. Zendure-HA konnte nicht gestoppt werden und läuft noch.\n\nStarte Home Assistant neu, um es zu stoppen."
+    }
   }
 }
