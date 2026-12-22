@@ -18,7 +18,7 @@ power = max(0, a[q] x DNI + C x DHI)
 
 Meters of panels that belong to a battery (not on the house's AC side) feed that battery in the plan; only the other meters count as free supply on the house. The global irradiance is kept separately as the solar gain of the house.
 
-Open-Meteo is called at most once per quarter, also after a failed call. A plan update in between uses the last forecast. That forecast is kept over a restart, so a restart within the quarter plans on it without a new call.
+Open-Meteo is called once per quarter, 60 to 15 seconds before it starts and each time at another moment, because Open-Meteo drops calls in the peak at the whole hour. A call that fails is tried twice more with 5 seconds in between; only when all three fail there is a warning in the log. A plan update in between uses the last forecast. That forecast is kept over a restart, so a restart within the quarter plans on it without a new call.
 
 When Open-Meteo cannot be reached (for example a 503), the plan keeps planning on the last forecast that came in, read at its own timestamps. Only until the first forecast ever is there no solar in the plan.
 
