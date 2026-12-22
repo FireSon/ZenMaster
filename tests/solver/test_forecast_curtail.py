@@ -120,6 +120,7 @@ def test_a_failed_calibration_retries_the_next_quarter(monkeypatch) -> None:
         raise module.aiohttp.ClientError("offline")
 
     monkeypatch.setattr(module, "async_get_clientsession", lambda hass: SimpleNamespace(get=offline))
+    monkeypatch.setattr(module, "_METEO_PAUSE_S", 0)
     f = Forecast()
     f.hass, f.solar_panels, f.meters, f._meteo_quarter, f.save_params = SimpleNamespace(), [SolarPanel("Dak", "sensor.pv")], {}, 0, save
     f._hist_irr, f._hist_power, f._hist_held = irr, power, held
@@ -129,11 +130,11 @@ def test_a_failed_calibration_retries_the_next_quarter(monkeypatch) -> None:
     assert len(calls) == 2 and f._last_cal == NOW.date()
 
 
-def test_a_failed_meteo_fetch_plans_on_the_last_forecast(monkeypatch) -> None:
+def test_a_failed_meteo_fetch_plans_on_the_last_forecast(monkeypatch, caplog) -> None:
     # Open-Meteo answers once, then gives a 503: the next quarter plans on the payload that came in, not on a week without sun
     payload = {"minutely_15": {"time": [(NOW + timedelta(minutes=15 * i)).strftime("%Y-%m-%dT%H:%M") for i in range(672)], "direct_normal_irradiance": [500.0] * 672,
                                "diffuse_radiation": [100.0] * 672, "shortwave_radiation": [400.0] * 672, "temperature_2m": [10.0] * 672, "wind_speed_10m": [3.0] * 672}}
-    answers = [payload, None]
+    answers = [payload, None, None, None]
 
     class _Resp:
         async def __aenter__(self):
@@ -144,12 +145,14 @@ def test_a_failed_meteo_fetch_plans_on_the_last_forecast(monkeypatch) -> None:
 
         def raise_for_status(self):
             if answers[0] is None:
+                answers.pop(0)
                 raise module.aiohttp.ClientError("503, message='Service Unavailable'")
 
         async def json(self):
             return answers.pop(0)
 
     monkeypatch.setattr(module, "async_get_clientsession", lambda hass: SimpleNamespace(get=lambda *a, **k: _Resp()))
+    monkeypatch.setattr(module, "_METEO_PAUSE_S", 0)
     h = 8
     stored = {}
 
@@ -171,10 +174,17 @@ def test_a_failed_meteo_fetch_plans_on_the_last_forecast(monkeypatch) -> None:
     asyncio.run(f.entry_prerun(lp, NOW))
     assert np.allclose(f.solar_lp.upper, 1.1)  # 0.002 * 500 + 0.001 * 100 kW
 
-    # the next quarter the bounds start at zero again and the fetch fails
+    # the call before the next quarter fails three times: one warning, and that quarter plans on the first answer without a call of its own
     f.solar_lp.upper[:] = 0.0
+    asyncio.run(f.fetch(NOW + timedelta(minutes=14, seconds=30)))
+    assert not answers and len(caplog.records) == 1
     asyncio.run(f.entry_prerun(lp, NOW + timedelta(minutes=15)))
     assert np.allclose(f.solar_lp.upper, 1.1)
+
+    # two failures and then an answer: no warning
+    answers += [None, None, payload]
+    asyncio.run(f.fetch(NOW + timedelta(minutes=14, seconds=30)))
+    assert not answers and len(caplog.records) == 1
 
     # a solve later in that quarter and a restart within it make no call: no answer is left, a call would fail on the empty list
     asyncio.run(f.entry_prerun(lp, NOW + timedelta(minutes=20)))

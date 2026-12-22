@@ -1433,5 +1433,15 @@
         "empty": "Brak wierszy."
       }
     }
+  },
+  "issues": {
+    "zendure_ha_disabled": {
+      "title": "Integracja Zendure-HA jest wyłączona",
+      "description": "ZenMaster wyłączył integrację Zendure-HA, ponieważ obie korzystają z tego samego połączenia z chmurą Zendure i sterują tymi samymi akumulatorami.\n\nEncje Zendure-HA nie są już dostępne; sprawdź pulpity i automatyzacje, które z nich korzystają. Integracja Zendure-HA zostanie ponownie włączona, gdy wyłączysz lub usuniesz ZenMaster."
+    },
+    "zendure_ha_restart": {
+      "title": "Uruchom ponownie Home Assistant, aby zatrzymać Zendure-HA",
+      "description": "ZenMaster wyłączył integrację Zendure-HA, ponieważ obie korzystają z tego samego połączenia z chmurą Zendure i sterują tymi samymi akumulatorami. Nie udało się zatrzymać Zendure-HA i nadal działa.\n\nUruchom ponownie Home Assistant, aby ją zatrzymać."
+    }
   }
 }
