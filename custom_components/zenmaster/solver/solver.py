@@ -103,6 +103,9 @@ class SolverEntry:
     async def entry_prerun(self, lp: LpSolver, now: datetime):
         pass
 
+    def entry_refine(self, lp: LpSolver) -> bool:
+        return False  # the first solve is in: True when the entry changed its bounds on it, for a second solve
+
     def entry_postrun(self, lp: LpSolver):
         pass
 
@@ -305,16 +308,20 @@ class LpSolver:
             duals = (np.asarray(sol.row_dual, float), np.asarray(sol.col_dual, float)) if sol.dual_valid else None
             return solver.getModelStatus(), np.asarray(sol.col_value, float), duals
 
-        status, x, self.duals = await asyncio.get_running_loop().run_in_executor(None, solve)
-        EVENT.info("Solver ran: %s", status.name)
-        self._last_lp_status = 0 if status == highspy.HighsModelStatus.kOptimal else 1
-        if self._last_lp_status != 0:
-            _LOGGER.warning("LP solve not optimal: %s", status)
-            self._postfail()
-            return None
-        for col in self._columns:
-            if col.dest is not None:
-                col.dest.data[12 : 12 + self.horizon] = x[col.index : col.index + self.horizon]
+        # once, and a second time when an entry changed its bounds on the first result
+        for last in (False, True):
+            status, x, self.duals = await asyncio.get_running_loop().run_in_executor(None, solve)
+            EVENT.info("Solver ran: %s", status.name)
+            self._last_lp_status = 0 if status == highspy.HighsModelStatus.kOptimal else 1
+            if self._last_lp_status != 0:
+                _LOGGER.warning("LP solve not optimal: %s", status)
+                self._postfail()
+                return None
+            for col in self._columns:
+                if col.dest is not None:
+                    col.dest.data[12 : 12 + self.horizon] = x[col.index : col.index + self.horizon]
+            if last or not self._refine():
+                break
 
         for entry in self._entries:
             try:
@@ -322,6 +329,16 @@ class LpSolver:
             except Exception:
                 _LOGGER.exception("entry_postrun failed for %s", type(entry).__name__)
         return x
+
+    def _refine(self) -> bool:
+        # every entry sees the first result, also after one of them asked for a second solve
+        again = False
+        for entry in self._entries:
+            try:
+                again |= entry.entry_refine(self)
+            except Exception:
+                _LOGGER.exception("entry_refine failed for %s", type(entry).__name__)
+        return again
 
     def _postfail(self) -> None:
         # no plan this run: every entry may undo what it did on the last one
@@ -386,13 +403,13 @@ class LpSolver:
         summary += [{"code": "consumer", "v": {"series": sid, "reason": rs[0]}} for sid, rs in self.reasons.items() if rs]
         return {"binding": binding, "reduced": reduced, "reasons": self.reasons, "summary": summary}
 
-    def label_duals(self, code: str, id: str) -> np.ndarray:
-        # per quarter the shadow price of the rows with this label, scaled to its unit; zero where there is none
+    def label_duals(self, code: str, id: str | None = None) -> np.ndarray:
+        # per quarter the shadow price of the rows with this label, scaled to its unit, the highest of all ids without one; zero where there is none
         out = np.zeros(self.horizon)
         if self.duals is not None:
             for label, d in zip(self._labels, self.duals[0]):
-                if label is not None and label[0][0] == code and label[0][1] == id:
-                    out[label[1]] = abs(d) * (label[0][2]() if callable(label[0][2]) else label[0][2])
+                if label is not None and label[0][0] == code and id in (None, label[0][1]):
+                    out[label[1]] = max(out[label[1]], abs(d) * (label[0][2]() if callable(label[0][2]) else label[0][2]))
         return out
 
     def history(self) -> dict:
@@ -443,6 +460,11 @@ class LpSolver:
                 expr += f * c[t]
             self._rows.append((expr, self._bound(lo, t), self._bound(hi, t)))
             self._labels.append((label, t) if label is not None else None)
+
+    def row_total(self, col: LpColumn, hi: Bound) -> None:
+        # one row over the whole horizon: the kWh of a kW column together stay under hi
+        self._rows.append((LinExpr({col.index + t: 0.25 for t in range(self.horizon)}), None, hi))
+        self._labels.append(None)
 
     def row_delta(self, expr: Callable[[int, int], LinExpr], const: Bound = 0.0, lo: Bound | None = None, hi: Bound | None = None, label: tuple | None = None) -> Callable[[], None]:
         # couple two quarters over the whole horizon: equality expr(t+1,t)==const, or inequality lo/hi

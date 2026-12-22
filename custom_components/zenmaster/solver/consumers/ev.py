@@ -4,6 +4,9 @@ import time
 from datetime import datetime
 from enum import IntEnum
 
+import numpy as np
+
+from ..battery import AC_IN, WEAR_EUR
 from ..solver import Action, EntryStatus, LpSolver, SolverEntry
 from ...config import ConfigField
 from ...consumer import HEAD, MANAGE, TAIL, ConsumerDevice
@@ -22,8 +25,11 @@ class ChargeMode(IntEnum):
     v2h = 5  # the car as house battery; not built yet, plans like price
 
 
+_CHOSEN = (ChargeMode.price, ChargeMode.v2h)  # the modes the LP plans
+
+
 class ElectricVehicle(SolverEntry, ConsumerDevice):
-    # charge-only EV, planned deterministically while the cable is connected.
+    # charge-only EV, planned while the cable is connected: Price is chosen by the LP, the other modes are placed outside it.
     # Fields without a cast are settings: entities on the device, kept by HA (see ConsumerDevice).
     CONFIG = [
         *HEAD,
@@ -75,6 +81,7 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
         self._stepped = 0.0  # when on_surplus last wrote the charger
         self._written_kw = 0.0  # the last power written: the car's draw, since the cloud power lags
         self._surplus_sum, self._surplus_count = 0.0, 0  # the surplus readings since the last step
+        self.max_kwh = 0.0  # what the car still takes up to its target
 
     @property
     def charge_target(self) -> float:
@@ -106,6 +113,9 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
     def entry_config(self, lp: LpSolver):
         self.ev_charge_mode = ChargeMode(self.ev_charge_mode)  # accept the plain int value coming from the config
         self.ev_power = lp.data(self.id + "_power", "kW")
+        # Price: what the LP charges per quarter, together no more than the car still takes; closed until plan() opens it
+        self.choice = lp.column(tags=("draw",), phase=self.phase)
+        lp.row_total(self.choice, hi=lambda: self.max_kwh)
         # the meter first, so the reading of now is there when the SoC is read; without a sensor the car counts as empty
         lp.track(self.energy_entity, self.on_energy, raw=True)
         lp.track(self.soc_entity, self.on_soc)
@@ -162,13 +172,39 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
         await self._write(self.ev_power.data[12])
 
     async def entry_prerun(self, lp: LpSolver, now: datetime) -> None:
-        # the plan of this quarter starts empty
-        self.ev_power.data[12:] = 0.0
+        # the plan of this quarter starts empty, and Price gets it from the LP
+        self.ev_power.data[12:] = self.choice.upper[:] = 0.0
+        self.choice.dest = self.ev_power if self.ev_charge_mode in _CHOSEN else None
         # the cable as the entities show it now: no copy that can miss a change; without HA the value it was given
         if lp.hass is not None:
             self.connected = self.on_cable(lp)
         if self.connected:
             self.plan(lp, now)
+
+    def entry_refine(self, lp: LpSolver) -> bool:
+        # the wallbox cannot charge below min_power_kw: a quarter the LP gives less goes on at that minimum while it costs less than it brings, else off
+        if self.choice.dest is None:
+            return False
+        kw, window, kwh = self.ev_power.data[12:12 + lp.horizon], slice(12, 12 + lp.horizon), self.min_power_kw * 0.25
+        room = np.array([lp.phase_room(self.phase, t, kwh) for t in range(lp.horizon)]) >= kwh - 1e-6
+        on = room & (kw >= self.min_power_kw - 1e-6)
+        rest = (kw > 1e-6) & ~on
+        # the plan's own power at the price of its source, the solar first and then the batteries; the rest up to the minimum from the grid
+        buy, stored = lp.price_buy.data[window] + lp.globals.get("grid_weight", 0.0), np.append(lp.label_duals("soc")[1:], 0.0)
+        solar = np.minimum(kw, np.maximum(0.0, lp.solar.data[window] - sum(lp.loads[Phase.all])))
+        cost = solar * np.maximum(lp.price_sell.data[window], stored * AC_IN) + (kw - solar) * np.where(stored > 0, np.minimum(buy, stored + WEAR_EUR), buy) + (self.min_power_kw - kw) * buy
+        gain = np.where(rest & room, -self.choice.costs * 4 * self.min_power_kw - cost, 0.0)
+        # the best quarter first, as long as the car takes it
+        fit = int((self.max_kwh - kw[on].sum() * 0.25) / kwh + 1e-6)
+        on[np.argsort(-gain)[:min(fit, np.count_nonzero(gain > 0))]] = True
+        self.choice.lower[:], self.choice.upper[:] = on * self.min_power_kw, on * self.max_power_kw
+        lp.phase_add(self.phase, self.choice.lower)  # the next car keeps off the room this one needs
+        return bool(rest.any())
+
+    def entry_postrun(self, lp: LpSolver) -> None:
+        # why each quarter the LP chose charges
+        if self.choice.dest is not None:
+            lp.reasons[self.ev_power.id] = [{"at": int(c), "code": f"ev_{self.ev_charge_mode.name}", "v": {"kw": round(float(self.ev_power.data[c]), 2), "price": self.charge_compensation_eur_kwh}} for c in 12 + np.flatnonzero(self.ev_power.data[12:] > 1e-6)]
         # the status from the plan: charging this quarter, later, at its target, or nothing to do
         self.status = (EntryStatus.running if self.ev_power.data[12] > 0 else EntryStatus.planned if self.ev_power.data[12:].any()
             else EntryStatus.ready if self.connected and self.current_soc >= self.charge_target / 100 else EntryStatus.none)
@@ -193,13 +229,19 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
 
     def plan(self, lp: LpSolver, now: datetime) -> None:
         # the charge power per quarter until departure, as far as the car still takes it
-        max_kwh = (self.charge_target / 100 - self.current_soc) * self.capacity_kwh  # the target in %, current_soc a 0-1 fraction
+        max_kwh = self.max_kwh = max(0.0, (self.charge_target / 100 - self.current_soc) * self.capacity_kwh)  # the target in %, current_soc a 0-1 fraction
         if max_kwh <= 0.0:
             return
 
         now_slot = (now.hour * 60 + now.minute) // 15
         # the quarters until departure; a full day when the time is not readable
         slots_until_departure = 96 if (slot := time_to_slot(self.departure_time)) is None else (slot - now_slot) % 96 or 96
+
+        # Price: the LP weighs a kWh in the car, worth the compensation, against the sun, the grid and the batteries; the grid weight is not the car's
+        if self.ev_charge_mode in _CHOSEN:
+            self.choice.upper[:slots_until_departure] = self.max_power_kw
+            self.choice.costs[:] = -(self.charge_compensation_eur_kwh + lp.globals.get("grid_weight", 0.0)) * 0.25
+            return
 
         # the solar left after the planned house load per quarter (kW), index 0 = slot 12
         surplus = [max(0.0, lp.solar.data[c] - sum(load[c - 12] for load in lp.loads[Phase.all])) for c in range(12, 12 + slots_until_departure)]
@@ -216,25 +258,22 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
                     self.ev_power.data[c] = kwh * 4
                     reasons.append({"at": c, "code": f"ev_{self.ev_charge_mode.name}", "v": {"kw": round(kwh * 4, 2), "cut": "phase" if kwh < want - 1e-6 else ""}})
         else:
-            limit = float("inf") if self.ev_charge_mode is ChargeMode.ready_by else self.charge_compensation_eur_kwh
             max_kw = self.max_power_kw * 0.25
 
-            def affordable(i, sell, buy):
+            def priced(i, sell, buy):
                 # the solar surplus, kW -> kWh for this quarter
                 solar = surplus[i - 12] * 0.25
-                if sell >= limit:
-                    return 0.0, sell, ""
-                kwh = lp.phase_room(self.phase, i - 12, (want := max_kw if buy <= limit else min(max_kw, solar * (buy - sell) / (buy - limit))))
+                kwh = lp.phase_room(self.phase, i - 12, max_kw)
 
                 # wallbox cannot modulate below min_power_kw
                 if kwh < self.min_power_kw * 0.25:
                     return 0.0, buy, ""
                 grid = max(0.0, kwh - solar)
                 price = ((kwh - grid) * sell + grid * buy) / kwh if kwh > 0 else buy
-                # what held it under the charger power: a full phase, or a buy price over the compensation
-                return kwh, price, "phase" if kwh < want - 1e-6 else "price" if buy > limit else ""
+                # what held it under the charger power: a full phase
+                return kwh, price, "phase" if kwh < max_kw - 1e-6 else ""
 
-            costs = [(i, affordable(i, lp.price_sell.data[i], lp.price_buy.data[i])) for i in range(12, 12 + slots_until_departure)]
+            costs = [(i, priced(i, lp.price_sell.data[i], lp.price_buy.data[i])) for i in range(12, 12 + slots_until_departure)]
             for rank, (i, (kwh, price, cut)) in enumerate(sorted(costs, key=lambda t: t[1][1]), 1):
                 # wallbox cannot modulate below min_power_kw: a remainder under it is left out
                 if max_kwh > 0 and (kwh := min(max_kwh, kwh)) >= self.min_power_kw * 0.25:

@@ -175,7 +175,7 @@ class Forecast(SolverEntry):
         limit, plan = None, self.solar_lp.dest.data[12]
         if d.optimize and self._planned and slot - 2 in self._kwh and self.solar_lp.upper[0] - plan > _EPS_KW:
             # the house as planned in those quarters: its fixed load plus the heat stores the LP placed
-            planned = sum(sd.data[10:12].sum() for sd in lp._data if sd.id == "load") + sum(c.dest.data[10:12].sum() for c in lp.tagged("draw") if c.dest.id.endswith("_power"))
+            planned = sum(sd.data[10:12].sum() for sd in lp._data if sd.id == "load") + sum(c.dest.data[10:12].sum() for c in lp.tagged("draw") if c.dest is not None and c.dest.id.endswith("_power"))
             over = max(0.0, (self._kwh[slot] - self._kwh[slot - 2]) * 2 - planned / 2)
             limit = 1000 * (room + over + _MARGIN_KW) if (room := plan - self.solar_lp.lower[0]) > _EPS_KW else 0.0
         # without optimize the entities are the user's: only what was held back is released, once

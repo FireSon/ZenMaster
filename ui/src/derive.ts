@@ -55,12 +55,12 @@ const HOUSE = ['balance', 'phase', 'max_output'];
 const REASON: Record<string, string> = {
   appliance_window: 'Goedkoopste venster vóór {deadline}: {price}', appliance_no_window: 'Geen venster vóór {deadline}: fase vol',
   ev_maximum: 'Laden op maximum: {kw} kW', ev_solar: 'Laden op zonoverschot: {kw} kW',
-  ev_price: 'Kwartier {rank} van {of} op prijs, {price}: {kw} kW', ev_ready_by: 'Kwartier {rank} van {of} op prijs, {price}: {kw} kW', ev_v2h: 'Kwartier {rank} van {of} op prijs, {price}: {kw} kW',
+  ev_price: 'Loont onder de prijsgrens van {price}: {kw} kW', ev_ready_by: 'Kwartier {rank} van {of} op prijs, {price}: {kw} kW', ev_v2h: 'Loont onder de prijsgrens van {price}: {kw} kW',
   boiler_block: 'Goedkoopste blok van de dag: {price}', boiler_fill: 'Vullen tot {target} °C', boiler_disinfect: 'Desinfectie tot {target} °C', boiler_no_fill: 'Geen vulling: boven blijft {t_min} °C tot morgen',
 };
 const EXTRA: Record<string, string> = {
   rule_start_time: 'ingestelde starttijd', rule_evening: 'avondregel, klaar om 08:00', rule_day: 'dagregel, binnen 4 uur en vóór 17:00',
-  cut_phase: 'ingekort: fase vol', cut_price: 'ingekort: prijs boven de vergoeding',
+  cut_phase: 'ingekort: fase vol',
 };
 function reasonText(r: Explain['reasons'][string][number]): string {
   const v = r.v, p: Record<string, string | number> = { ...v };

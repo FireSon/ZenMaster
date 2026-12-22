@@ -1,6 +1,6 @@
 # Consumers
 
-Besides batteries, ZenMaster plans the large loads of the house. The space heating, the pool heat pump and the electric boiler are part of the linear program itself; appliances, the EV and the hot water heat pump are placed in their cheapest windows and enter the plan as load on their phase. See [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner).
+Besides batteries, ZenMaster plans the large loads of the house. The space heating, the pool heat pump and the electric boiler are part of the linear program itself; so is the EV in the mode Price; appliances, the EV in its other modes and the hot water heat pump are placed in their cheapest windows and enter the plan as load on their phase. See [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner).
 
 A consumer can hang on the off-grid socket of a SolarFlow. The battery then feeds it on top of the delivery cap, see [Zendure](https://github.com/FireSon/ZenMaster/wiki/Zendure#off-grid-socket).
 

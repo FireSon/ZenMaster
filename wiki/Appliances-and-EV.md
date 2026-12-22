@@ -1,6 +1,6 @@
 # Appliances and EV
 
-Appliances (dishwasher, washing machine, dryer or any other on/off load) and the electric vehicle (EV) are planned outside the linear program of [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner). Each planning run they are placed on top of the base load per phase (see [Solar, base load and phases](https://github.com/FireSon/ZenMaster/wiki/Solar-Base-Load-and-Phases)), in the cheapest quarters that still fit under the per-phase limit. That limit is the grid connection maximum divided by three.
+Appliances (dishwasher, washing machine, dryer or any other on/off load) and the electric vehicle (EV) in the modes Maximum, Ready by and Solar are planned outside the linear program of [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner). Each planning run they are placed on top of the base load per phase (see [Solar, base load and phases](https://github.com/FireSon/ZenMaster/wiki/Solar-Base-Load-and-Phases)), in the cheapest quarters that still fit under the per-phase limit. That limit is the grid connection maximum divided by three.
 
 How an appliance is linked and switched (plug, pause/resume, remote start, automation) is described on [Consumers](https://github.com/FireSon/ZenMaster/wiki/Consumers). This page covers how the cycle is learned and placed, and how the EV charger is planned.
 
@@ -105,15 +105,21 @@ The solar surplus per quarter is the solar forecast minus the planned house load
 
 Quarters are filled in time order. Maximum asks for the full charger power, Solar for the solar surplus of that quarter (at most the charger power). In Solar the charger then follows the live surplus: every 30 seconds it gets its last power plus the mean surplus of those 30 seconds, between `min_power_kw` and the charger's maximum.
 
-### Price and Ready by: ranking the quarters
+### Price: the planner chooses
 
-The price cap is the charge compensation (EUR/kWh) in Price, and unlimited in Ready by. For each quarter:
+In Price the car is part of the linear program of [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner). A kWh in the car is worth the price limit (the compensation you get per kWh), and the solar, the grid and the home batteries compete for it:
 
-- if the sell price is at or above the cap, the quarter is not used;
-- if the buy price is at or below the cap, full charger power;
-- otherwise only as much as keeps the blended price at the cap: `solar x (buy - sell) / (buy - cap)`.
+- solar costs what exporting it would have brought;
+- the grid costs the buy price;
+- a home battery costs what that kWh is worth later on, plus its losses and wear.
 
-The blended price of a quarter values the solar part at the sell price and the grid part at the buy price:
+So the home batteries charge the car when that brings more than keeping the energy for the house, and they do not when the house needs it for a higher price. With the strategy that minimizes consumption the car keeps to its price limit.
+
+The wallbox cannot charge below `min_power_kw`. Where the planner gives a quarter less, ZenMaster compares charging at `min_power_kw`, with the rest from the grid, with not charging at all. With a price limit of 0.35, 2 kW of solar at 0.10 and 2.2 kW from the grid at 0.40 cost 0.26 per kWh: the quarter is used. The best quarters go first, and the planner then runs once more with those quarters on and the others off.
+
+### Ready by: ranking the quarters
+
+Every quarter until the departure time gets the full charger power. The blended price of a quarter values the solar part at the sell price and the grid part at the buy price:
 
 ```
 price = (solar kWh x sell + grid kWh x buy) / total kWh
@@ -123,6 +129,6 @@ The quarters are sorted by this price, cheapest first, and filled until the ener
 
 ### Phase room and minimum power
 
-Every quarter is capped by the phase room: the lowest headroom under the phase limit on the car's phase (times three for a car on all phases), as kWh per quarter. The wallbox cannot charge below `min_power_kw` (default 4.2 kW), so a quarter, or a remainder, below it is left out. The explanation marks whether a quarter was cut by a full phase or by the price.
+Every quarter is capped by the phase room: the lowest headroom under the phase limit on the car's phase (times three for a car on all phases), as kWh per quarter. The wallbox cannot charge below `min_power_kw` (default 4.2 kW), so a quarter, or a remainder, below it is left out. The explanation marks whether a quarter was cut by a full phase.
 
 **In the code:** `custom_components/zenmaster/solver/consumers/appliance.py`, `custom_components/zenmaster/solver/consumers/ev.py`, `custom_components/zenmaster/solver/solver.py`
