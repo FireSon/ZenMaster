@@ -98,6 +98,7 @@
                 "connected_entity": "Podłączony",
                 "car_connected_entity": "Samochód zgłasza podłączenie",
                 "pause_switch": "Przełącznik pauzy",
+                "energy_entity": "Licznik energii ładowarki",
                 "power_entity": "Pomiar mocy"
               },
               "data_description": {
@@ -106,6 +107,7 @@
                 "connected_entity": "Czujnik binarny informujący, czy kabel jest podłączony.",
                 "car_connected_entity": "Czujnik binarny samego samochodu informujący, że jest podłączony do tej ładowarki. Przy kilku samochodach na jednej ładowarce decyduje, który się ładuje; liczy się też, gdy ładowarka nie zgłasza kabla.",
                 "pause_switch": "Przełącznik wstrzymujący ładowanie; włączony oznacza pauzę. Puste oznacza, że ładowarka zatrzymuje się przy mocy ładowania 0.",
+                "energy_entity": "Licznik energii (kWh lub Wh) ładowarki. Między dwoma odczytami SoC samochodu SoC rośnie o to, co policzy, przy sprawności 90%.",
                 "power_entity": "Czujnik z mocą elektryczną lub prądem tego urządzenia. Ampery są przeliczane na waty na podstawie fazy."
               }
             }
@@ -129,6 +131,7 @@
                 "connected_entity": "Podłączony",
                 "car_connected_entity": "Samochód zgłasza podłączenie",
                 "pause_switch": "Przełącznik pauzy",
+                "energy_entity": "Licznik energii ładowarki",
                 "power_entity": "Pomiar mocy"
               },
               "data_description": {
@@ -137,6 +140,7 @@
                 "connected_entity": "Czujnik binarny informujący, czy kabel jest podłączony.",
                 "car_connected_entity": "Czujnik binarny samego samochodu informujący, że jest podłączony do tej ładowarki. Przy kilku samochodach na jednej ładowarce decyduje, który się ładuje; liczy się też, gdy ładowarka nie zgłasza kabla.",
                 "pause_switch": "Przełącznik wstrzymujący ładowanie; włączony oznacza pauzę. Puste oznacza, że ładowarka zatrzymuje się przy mocy ładowania 0.",
+                "energy_entity": "Licznik energii (kWh lub Wh) ładowarki. Między dwoma odczytami SoC samochodu SoC rośnie o to, co policzy, przy sprawności 90%.",
                 "power_entity": "Czujnik z mocą elektryczną lub prądem tego urządzenia. Ampery są przeliczane na waty na podstawie fazy."
               }
             }
@@ -635,6 +639,18 @@
       },
       "arm": {
         "name": "Przygotuj"
+      },
+      "maximum": {
+        "name": "Maksimum"
+      },
+      "ready_by": {
+        "name": "Gotowy o"
+      },
+      "price": {
+        "name": "Cena"
+      },
+      "solar": {
+        "name": "Słońce"
       }
     },
     "update": {
@@ -935,6 +951,10 @@
         "name": "Przełącznik pauzy",
         "description": "Przełącznik wstrzymujący ładowanie; włączony oznacza pauzę. Puste oznacza, że ładowarka zatrzymuje się przy mocy ładowania 0."
       },
+      "energy_entity": {
+        "name": "Licznik energii ładowarki",
+        "description": "Licznik energii (kWh lub Wh) ładowarki. Między dwoma odczytami SoC samochodu SoC rośnie o to, co policzy, przy sprawności 90%."
+      },
       "departure_time": {
         "name": "Godzina wyjazdu",
         "description": "Godzina (GG:MM), do której auto musi być naładowane."
@@ -1071,7 +1091,11 @@
       "skip": "Pomiń",
       "start": "Start",
       "stop": "Stop",
-      "arm": "Przygotuj"
+      "arm": "Przygotuj",
+      "maximum": "Maksimum",
+      "ready_by": "Gotowy o",
+      "price": "Cena",
+      "solar": "Słońce"
     },
     "button": {
       "detect_phase": "Ustal fazę z historii",
@@ -1281,7 +1305,7 @@
         "consumer": "Odbiornik",
         "dishwasher": "Zmywarka",
         "dryer": "Suszarka",
-        "electric_vehicle": "Punkt ładowania",
+        "electric_vehicle": "Pojazd elektryczny",
         "heating_heat_pump": "Pompa ciepła",
         "house": "Pompa ciepła",
         "pool": "Basen",

@@ -253,7 +253,7 @@ class DistributionEntry(SolverEntry):
         # the grid per quarter: the price of a kWh in and out, and the connection as its limit both ways
         h = lp.horizon
         # minimizing consumption, a kWh from the grid costs its price plus the weight, which only the plan sees
-        self.weight = d.grid_weight if d.strategy == "consumption" else 0.0
+        self.weight = lp.globals["grid_weight"] = d.grid_weight if d.strategy == "consumption" else 0.0
         self.grid_buy.costs[:] = (lp.price_buy.data[12:12 + h] + self.weight) * 0.25
         self.grid_sell.costs[:] = -lp.price_sell.data[12:12 + h] * 0.25
         self.grid_buy.upper[:] = self.grid_sell.upper[:] = d.max_kw

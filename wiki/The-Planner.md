@@ -26,10 +26,11 @@ Every variable is a series: one column per quarter of the horizon. A battery's c
 | Fleet | total charge, total discharge (sums of the batteries, for charts and the mode) | kW |
 | House heating (heat pump) | electrical power, room air temperature, building mass temperature, plus helper columns for comfort and the efficiency knee | kW, degrees C |
 | Pool or electric boiler | electrical power, water temperature, plus a comfort helper column | kW, degrees C |
+| EV in the mode Price | charge power | kW |
 
 The batteries are explained on [Battery model](https://github.com/FireSon/ZenMaster/wiki/Battery-Model), the heat stores on [House model](https://github.com/FireSon/ZenMaster/wiki/House-Model).
 
-Some consumers are not in the LP at all. Appliances such as a dishwasher are placed in their cheapest window before the solve, an EV charge plan and a heat-pump hot water boiler are planned on their own. What they will draw is added to the fixed load per phase, so the LP plans around them.
+Some consumers are not in the LP at all. Appliances such as a dishwasher are placed in their cheapest window before the solve, an EV charge plan in the other modes than Price and a heat-pump hot water boiler are planned on their own. What they will draw is added to the fixed load per phase, so the LP plans around them.
 
 ## The energy balance per quarter
 
