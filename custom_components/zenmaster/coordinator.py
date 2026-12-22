@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import random
 import re
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from types import MappingProxyType
 from typing import Any
@@ -161,6 +162,7 @@ class Coordinator:
         self._track_unsubs: list = []  # registrations the solver entries make; they go with every rebuild
         self._settle = None  # the pending rebuild after a setting entity changed
         self._resolve = None  # the pending solve after the fleet capacity changed
+        self._meteo = None  # the pending Open-Meteo call before the next quarter
         self.p1_entities: list[list[tuple[str, float]]] = [[], [], [], []]  # indexed on Phase: the meter entities of the total (0) and each phase, one net or a consumed/produced pair, as (entity_id, signed watt factor)
         self.p1_direction = ("", "")  # the direction enum entity and its export state, for a meter that reports the total as a magnitude (SolarEdge)
         self._p1_missing = ""  # the total part that could not be read, so its warning comes once per outage
@@ -204,7 +206,13 @@ class Coordinator:
         if self.distribution.p1_device or self.distribution.p1_source != "auto":  # every power entity on the P1 device feeds total/L1/L2/L3 by unique_id; the user's own entities need no device
             self._track_p1(self.distribution.p1_device)
         self._unsubs.append(async_track_time_change(self.hass, self._tick, minute=[0, 15, 30, 45], second=0))
+        self._unsubs.append(async_track_time_change(self.hass, self._plan_meteo, minute=[14, 29, 44, 59], second=0))
         await self._tick(rebuild=True)
+
+    async def _plan_meteo(self, _now: datetime) -> None:
+        # 60 to 15 s before the quarter, each time another moment: ahead of the peak at Open-Meteo and not with every installation at once
+        if self.distribution.planning:
+            self._meteo = async_call_later(self.hass, random.uniform(0, 45), self.forecast.fetch)
 
     async def _entry_updated(self, _hass, _entry) -> None:  # noqa: ANN001
         # HA hands the listener a coroutine to schedule; discovery and the subentry dialogs land here
@@ -477,6 +485,8 @@ class Coordinator:
             self._settle()
         if self._resolve is not None:
             self._resolve()
+        if self._meteo is not None:
+            self._meteo()
         for unsub in (*self._unsubs, *self._p1_unsubs, *self._track_unsubs):
             unsub()
         self._unsubs = []

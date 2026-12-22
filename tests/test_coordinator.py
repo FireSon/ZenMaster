@@ -334,3 +334,14 @@ def test_track_takes_the_unit_from_a_state_that_comes_later(monkeypatch) -> None
     coord.track("sensor.solax_ac_power", got.append)
     handlers[0](SimpleNamespace(data={"new_state": SimpleNamespace(state="2.5", attributes={"unit_of_measurement": "kW"})}))
     assert got == [2500.0]
+
+
+@pytest.mark.parametrize("planning", [True, False])
+def test_open_meteo_is_called_15_to_60_s_before_the_quarter_while_the_solver_is_on(monkeypatch, planning: bool) -> None:
+    # the timer runs a minute before the quarter and picks a delay of at most 45 s
+    coord, _ = make_coordinator(monkeypatch, [])
+    coord.distribution, delays = SimpleNamespace(planning=planning), []
+    monkeypatch.setattr(coordinator_module, "async_call_later", lambda hass, delay, action: delays.append((delay, action)))
+    asyncio.run(coord._plan_meteo(None))
+    assert [action for _, action in delays] == [coord.forecast.fetch] * planning
+    assert all(0 <= delay <= 45 for delay, _ in delays)
