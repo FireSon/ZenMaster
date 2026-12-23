@@ -837,10 +837,10 @@ def test_individual_drops_a_delivery_under_the_minimum_of_the_device(power: int,
     assert d.power_setpoint == asked
 
 
-@pytest.mark.parametrize(("kwh", "soc_limit", "counted"), [(10.0, 0, 300), (10.0, 1, 0), (0.0, 0, 0)])
-def test_only_solar_that_passes_a_full_or_missing_pack_is_house_baseline(kwh: float, soc_limit: int, counted: int) -> None:
-    # with room in the pack the bypass follows our own setpoint, so what it delivers is ours
-    d = FakeDevice("d1", 50.0, kwh=kwh)
+@pytest.mark.parametrize(("kwh", "soc", "soc_limit", "counted"), [(10.0, 50.0, 0, 300), (10.0, 50.0, 1, 0), (10.0, 90.0, 0, 0), (0.0, 50.0, 0, 0)])
+def test_only_solar_that_passes_a_full_or_missing_pack_is_house_baseline(kwh: float, soc: float, soc_limit: int, counted: int) -> None:
+    # with room in the pack the bypass follows our own setpoint, so what it delivers is ours; full is the device's own verdict or soc_max, 90 % here
+    d = FakeDevice("d1", soc, kwh=kwh)
     d.bypass, d.solar, d.power_actual, d.soc_limit = True, 300, 300, soc_limit
     assert make_distribution([d]).update_telemetry(0) == counted
 
