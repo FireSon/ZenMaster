@@ -156,7 +156,7 @@ class DistributionDevice(EntityDevice):
     @property
     def passing(self) -> bool:
         # the panels run past the pack on their own: it is full or there is none; with room in the pack a bypass only follows our own small setpoint
-        return self.bypass and (not self.kwh or self.soc_limit == 1)
+        return self.bypass and (not self.kwh or self.soc_limit == 1 or self.soc >= self.soc_max)
 
     def clamp(self, watts: int) -> int:
         # a request inside what the device can do now: its limits, empty or full, its thermal derating
