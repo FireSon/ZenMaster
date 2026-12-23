@@ -143,6 +143,9 @@ class DistributionDevice(EntityDevice):
         if self.on_phase is not None:
             self.on_phase()
 
+    async def refresh(self) -> None:
+        """Vendor contract: bring power_actual up to date right before the fleet setpoint is worked out; a device whose reports come in by themselves does nothing."""
+
     def power(self, watts: int, mode: DistributionMode) -> int:
         """Vendor contract: the device decides what it does with the request in this fleet mode; the return is the current power_actual."""
         return self.power_actual

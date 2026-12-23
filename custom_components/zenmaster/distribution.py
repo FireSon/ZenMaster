@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -138,6 +139,8 @@ class Distribution(EntityDevice):
         self.charging = False
         self.reverse_delta = 0.0  # 0 = no reversal running, otherwise watt-seconds left until the flip
         self.p1_time = 0.0
+        self.p1_latest: tuple[int, list[float], float] = (0, [0, 0, 0, 0], 0.0)  # the newest meter reading: total, per phase, time
+        self.refreshing = False  # the devices are being read for a meter reading
         self.wear_date = 0.0
         self.order_date = 0.0
         self.setpoint_avg = 0.0
@@ -335,7 +338,19 @@ class Distribution(EntityDevice):
                     d.power(0, self.mode)
 
     async def _process_p1(self, p1: int, power: list[float], now: float) -> None:
-        now = now or time.time()
+        # one calculation at a time: a reading that comes in while the devices are read takes the place of the one that waits for them
+        self.p1_latest = p1, power, now or time.time()
+        if self.refreshing:
+            return
+
+        # where the meter steers, every device is read first, all at once, so the measured power belongs to this meter reading
+        if self.mode not in (DistributionMode.OFF, DistributionMode.INDIVIDUAL):
+            self.refreshing = True
+            try:
+                await asyncio.gather(*(d.refresh() for d in self.devices))
+            finally:
+                self.refreshing = False
+        p1, power, now = self.p1_latest
         self.power = power  # what the meter shows per phase, slot 0 is the three-phase slot and stays 0
 
         # once a day: the 7-day wear/RTE figures, and every device's phase from its jumps in the recorder

@@ -1078,3 +1078,43 @@ def test_minimize_consumption_takes_less_from_the_grid_than_minimize_cost() -> N
         plans[strategy] = (grid.sum() * 0.25, float((grid * buy).sum() * 0.25))
     assert plans["consumption"][0] < plans["cost"][0] - 0.5, plans
     assert plans["consumption"][1] > plans["cost"][1], plans
+
+
+class ReadDevice(FakeDevice):
+    # a device that is asked for its power: the answer takes a moment and carries what it measures by then
+    reading = most = reads = 0
+
+    async def refresh(self) -> None:
+        ReadDevice.reading += 1
+        ReadDevice.most = max(ReadDevice.most, ReadDevice.reading)
+        await asyncio.sleep(0.02)
+        self.power_actual, self.reads = 400, self.reads + 1
+        ReadDevice.reading -= 1
+
+
+def test_every_device_is_read_at_once_before_the_setpoint() -> None:
+    # both still show 0 W from before, they deliver 400 W each by now: the demand is 200 on the meter plus 800, and off and individual ask nothing
+    devices = [ReadDevice("a", 50.0), ReadDevice("b", 50.0)]
+    ReadDevice.most = 0
+    dist = make_distribution(devices)
+    asyncio.run(dist._process_p1(200, [0, 0, 0, 0], 1000.0))
+    assert dist.setpoint == 1000 and ReadDevice.most == 2
+    for dist.mode in (DistributionMode.OFF, DistributionMode.INDIVIDUAL):
+        asyncio.run(dist._process_p1(200, [0, 0, 0, 0], 1001.0))
+    assert [d.reads for d in devices] == [1, 1]
+
+
+def test_a_reading_during_the_read_replaces_the_waiting_one() -> None:
+    # three readings while the devices answer: one read, one calculation, on the newest meter value
+    async def scenario() -> None:
+        d = ReadDevice("a", 50.0)
+        dist = make_distribution([d])
+        seen = []
+        telemetry = dist.update_telemetry
+        dist.update_telemetry = lambda p1: seen.append((p1, dist.power[1])) or telemetry(p1)
+        await asyncio.gather(*(dist._process_p1(p1, [0, p1, 0, 0], 1000.0 + p1 / 1000) for p1 in (100, 200, 300)))
+        assert seen == [(300, 300)] and d.reads == 1 and not dist.refreshing
+        await dist._process_p1(50, [0, 50, 0, 0], 1002.0)
+        assert seen[-1] == (50, 50) and d.reads == 2
+
+    asyncio.run(scenario())

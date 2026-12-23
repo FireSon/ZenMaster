@@ -41,10 +41,11 @@ _LOGGER = logging.getLogger(__name__)
 
 HTTP_HEADER = {"content-type": "application/json; charset=UTF-8"}
 HTTP_TIMEOUT = ClientTimeout(total=1)
+REFRESH_TIMEOUT = ClientTimeout(total=0.2)  # the read right before the setpoint: a slower device counts with its last value, the fleet does not wait for it
 OFFLINE_TIMEOUT = 2400.0  # some devices report in bursts with more than a minute of silence in between
 STREAM_TIMEOUT = 180.0  # zenSDK is polled every 2 s and BLE pushes continuously: this long without a report is a lost device, not a burst
 OFFLINE_POLLS = 5  # failed zenSDK rounds in a row before the device counts as offline
-RETRY_S = 30  # s between two of those rounds, so the device gets time to recover
+RETRY_S = 30  # s between two of those rounds, so the device gets time to recover; an answer ends the wait
 CALIBRATE_DAYS = 30  # days without 100 % from which the device is charged on to 100 % above CALIBRATE_SOC
 CALIBRATE_FROM = 23  # days without 100 % after which it counts: 1 on day 24, up to 7 from day CALIBRATE_DAYS on
 CALIBRATE_SOC = 80  # % above which a device on its last day leaves the fleet and charges on to 100 %
@@ -95,6 +96,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.entities["charge_max_power"].update_value(self.charge_max_power)
         self._msg_update = 0.0
         self._silent = 0  # zenSDK rounds without an answer in a row
+        self._answered = asyncio.Event()  # an answer over the local API: it ends the pause after a failed round
         self._own_broker_set = False  # a zenSDK 3 device reachable over HTTP is moved to the own broker once per run
         self.mqtt: mqtt.Client | None = None
         self.batteries: dict[str, ZendureBattery] = {}
@@ -451,6 +453,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             _LOGGER.exception("calibration %s", self.device_id)
         while True:
             cmd = Command.TIMEOUT  # nothing taken off the queue yet this round
+            start = time.time()
             self.rounds += 1
             try:
                 # get next item from queue
@@ -494,7 +497,8 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                     case ConnectionType.ZENSDK:
                         # a measured value every second until the power follows the last command, as on the broker
                         timeout = 1 if not self.power_reached(time.time()) else 2
-                        await self.cmd_zensdk(value)
+                        # no read when a report came in during the wait, nor right after a command: refresh reads at every meter reading
+                        await self.cmd_zensdk(value, self._msg_update < (start if cmd == Command.TIMEOUT else time.time() - timeout))
                     case ConnectionType.BLE:
                         timeout = 2
                         if cmd != Command.TIMEOUT:
@@ -515,7 +519,24 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                 if cmd != Command.TIMEOUT:
                     self.device_queue.task_done()
 
-    async def cmd_zensdk(self, payload: Any) -> None:
+    async def refresh(self) -> None:
+        # only on zenSDK, the broker and BLE push their reports; a miss is left to the device loop, which counts them
+        if self.connection == ConnectionType.ZENSDK:
+            try:
+                await self._read_report(async_get_clientsession(self.hass), REFRESH_TIMEOUT)
+            except Exception as err:
+                _LOGGER.debug("ZENSDK refresh missed for %s: %r", self.device_id, err)
+
+    async def _read_report(self, session: Any, timeout: ClientTimeout) -> bool:
+        # the properties over the local API; False for an empty answer
+        async with session.get(f"http://{self.ip}/properties/report", headers=HTTP_HEADER, timeout=timeout) as response:
+            payload = json.loads(await response.text())
+        self._silent = 0
+        self._answered.set()
+        self.update_properties(payload, now := time.time())
+        return self._msg_update == now
+
+    async def cmd_zensdk(self, payload: Any, read: bool = True) -> None:
         try:
             session = async_get_clientsession(self.hass)
 
@@ -530,11 +551,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                         _LOGGER.warning("ZENSDK write rejected for %s: HTTP %s %s", self.device_id, response.status, (await response.text())[:200])
 
             # get the properties; an answer with data puts the device on zenSDK, also one that came in over the broker; an empty one leaves it to the timeout
-            async with session.get(f"http://{self.ip}/properties/report", headers=HTTP_HEADER, timeout=HTTP_TIMEOUT) as response:
-                payload = json.loads(await response.text())
-            self._silent = 0
-            self.update_properties(payload, now := time.time())
-            if self._msg_update == now:
+            if read and await self._read_report(session, HTTP_TIMEOUT):
                 self._connected(ConnectionType.ZENSDK)
             await self._to_own_broker(session)
 
@@ -548,7 +565,13 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                     self._silent = 0
                     self._connected(ConnectionType.OFFLINE)
                 else:
-                    await asyncio.sleep(RETRY_S)
+                    # refresh goes on asking meanwhile: the first answer ends the pause, so a waiting command goes out at once
+                    self._answered.clear()
+                    try:
+                        async with asyncio.timeout(RETRY_S):
+                            await self._answered.wait()
+                    except asyncio.TimeoutError:
+                        pass
 
     def _connected(self, kind: ConnectionType) -> None:
         # the connection a round ended on; a change is an event

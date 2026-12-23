@@ -640,21 +640,19 @@ def test_a_device_goes_offline_after_five_failed_rounds_with_a_pause_between_the
             def get(self, url: str, headers=None, timeout=None):
                 raise OSError("no route")
 
-        pauses = []
-
-        async def pause(seconds: float) -> None:
-            pauses.append(seconds)
-
         monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: Dead())
-        monkeypatch.setattr(zendure_module.asyncio, "sleep", pause)
+        monkeypatch.setattr(zendure_module, "RETRY_S", 0.2)
         d = make_device()
         d.unload()  # the rounds are driven by hand
         d.ip, d.connection = "1.2.3.4", ConnectionType.ZENSDK
+        begin = time.monotonic()
         for _ in range(4):
             await d.cmd_zensdk(None)
-        assert d.connection == ConnectionType.ZENSDK and pauses == [zendure_module.RETRY_S] * 4
+            await d.refresh()  # a miss of the read before the setpoint is no failed round
+        assert d.connection == ConnectionType.ZENSDK and d._silent == 4 and time.monotonic() - begin > 0.7
+        begin = time.monotonic()
         await d.cmd_zensdk(None)
-        assert d.connection == ConnectionType.OFFLINE and len(pauses) == 4
+        assert d.connection == ConnectionType.OFFLINE and time.monotonic() - begin < 0.15
 
     asyncio.run(scenario())
 
@@ -1069,5 +1067,89 @@ def test_next_calibration_follows_the_last_100_percent(monkeypatch) -> None:
         assert d.full_at == 1500 * day + 1234 and d.entities["next_calibration"]._attr_native_value == utc(1530 * day)
         empty.full(0.0)
         assert empty.entities["next_calibration"]._attr_native_value is None
+
+    asyncio.run(scenario())
+
+
+class SlowSession(FakeSession):
+    # a local API that answers after `delay` s and, like aiohttp, gives up at the timeout of the call
+    def __init__(self, report: dict, delay: float) -> None:
+        super().__init__(report)
+        self.delay, self.gets = delay, 0
+
+    def get(self, url: str, headers=None, timeout=None) -> FakeResponse:
+        self.gets += 1
+
+        class Response(FakeResponse):
+            async def __aenter__(self):
+                async with asyncio.timeout(timeout.total):
+                    return await super().__aenter__()
+
+        return Response(json.dumps(self.report), self.delay)
+
+
+def test_refresh_reads_the_power_and_leaves_a_slow_device_at_its_last_value(monkeypatch) -> None:
+    # an answer in time brings the power; a late one costs 0.2 s, keeps the last value and is no failed round; a device on the broker is not asked
+    async def scenario() -> None:
+        session = SlowSession({"properties": {"outputHomePower": 600}}, 0.0)
+        monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: session)
+        d = make_device()
+        d.unload()  # the rounds are driven by hand
+        d.ip, d.connection = "1.2.3.4", ConnectionType.ZENSDK
+        await d.refresh()
+        assert d.power_actual == 600
+        session.report, session.delay = {"properties": {"outputHomePower": 900}}, 0.6
+        begin = time.monotonic()
+        await d.refresh()
+        assert time.monotonic() - begin < 0.5
+        assert d.power_actual == 600 and d._silent == 0 and d.connection == ConnectionType.ZENSDK
+        d.connection = ConnectionType.LOCAL
+        await d.refresh()
+        assert session.gets == 2
+
+    asyncio.run(scenario())
+
+
+def test_an_answer_ends_the_pause_after_a_failed_round(monkeypatch) -> None:
+    # one failed round pauses the loop for 30 s; the read before the setpoint gets an answer again, and the command that waited goes out at once
+    async def scenario() -> None:
+        session = SlowSession({"properties": {"electricLevel": 55}}, 5.0)
+        monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: session)
+        d = make_device()
+        d.ip, d.connection, d._msg_update = "1.2.3.4", ConnectionType.ZENSDK, time.time()
+        d.set_state(DeviceState.ACTIVE)
+        assert await wait_for(lambda: d._silent == 1, timeout=5.0)
+        d.device_queue.put_nowait((Command.POWER, {"properties": {"outputLimit": 100}}))
+        await d.refresh()
+        await asyncio.sleep(0.1)
+        assert not session.posts and d._silent == 1
+        session.delay = 0.0
+        await d.refresh()
+        assert await wait_for(lambda: session.posts, timeout=0.5) and d._silent == 0
+        d.unload()
+
+    asyncio.run(scenario())
+
+
+def test_the_loop_reads_only_when_no_report_came_in(monkeypatch) -> None:
+    # a silent meter: the loop polls every 2 s itself; with a report during the wait it does not, and a command is sent without a read behind it
+    async def scenario() -> None:
+        session = SlowSession({"properties": {"electricLevel": 55}}, 0.0)
+        monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: session)
+        d = make_device()
+        d.ip, d.connection, d._msg_update = "1.2.3.4", ConnectionType.ZENSDK, time.time()
+        d.set_state(DeviceState.ACTIVE)
+        assert await wait_for(lambda: session.gets == 1, timeout=3.0)
+        await asyncio.sleep(0.3)
+        await d.refresh()
+        rounds = d.rounds
+        assert await wait_for(lambda: d.rounds > rounds, timeout=3.0)
+        assert session.gets == 2
+        d.device_queue.put_nowait((Command.POWER, {"properties": {"outputLimit": 100}}))
+        assert await wait_for(lambda: session.posts, timeout=1.0)
+        await asyncio.sleep(0.1)
+        assert session.gets == 2
+        assert await wait_for(lambda: session.gets == 3, timeout=3.0)
+        d.unload()
 
     asyncio.run(scenario())
