@@ -278,6 +278,38 @@ def test_power_offline_does_nothing() -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(("mode", "kwh", "soc_limit", "asked"), [
+    (DistributionMode.SMART, 5.76, 0, 300),  # room in the pack: the bypass follows our own setpoint
+    (DistributionMode.SMART, 5.76, 1, 390),  # full: the solar flows on its own, the setpoint goes on top
+    (DistributionMode.SMART, 0.0, 0, 390),  # no pack, the same
+    (DistributionMode.SMART_PASSTHROUGH, 5.76, 0, 300),
+    (DistributionMode.INDIVIDUAL, 5.76, 1, 300),  # the plan's setpoint is the whole output
+    (DistributionMode.MANUAL, 5.76, 1, 300),
+])
+def test_bypassed_solar_goes_on_top_only_past_a_full_or_missing_pack(mode: DistributionMode, kwh: float, soc_limit: int, asked: int) -> None:
+    async def scenario() -> None:
+        d = make_device()
+        d.unload()
+        d.connection = ConnectionType.LOCAL
+        d.bypass, d.solar, d.kwh, d.soc_limit = True, 90, kwh, soc_limit
+        d.power(300, mode)
+        assert d.mqtt.published[0][1]["properties"] == {"acMode": 2, "outputLimit": asked, "inputLimit": 0}
+
+    asyncio.run(scenario())
+
+
+def test_passthrough_holds_its_own_solar_while_a_pack_with_room_is_bypassed() -> None:
+    async def scenario() -> None:
+        d = make_device()
+        d.unload()
+        d.connection = ConnectionType.LOCAL
+        d.bypass, d.solar, d.kwh = True, 90, 5.76
+        d.power(0, DistributionMode.SMART_PASSTHROUGH)
+        assert d.power_setpoint == 90, "a drop to 0 would end the bypass and start it again"
+
+    asyncio.run(scenario())
+
+
 def test_an_offline_device_is_not_steered_and_stays_offline() -> None:
     # state OFFLINE on a BLE link that still connects: no command, no setpoint change, and power_off leaves it offline
     async def scenario() -> None:

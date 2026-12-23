@@ -828,6 +828,23 @@ def test_individual_gives_every_battery_its_own_setpoint() -> None:
     assert (d1.power_setpoint, d2.power_setpoint) == (-2000, 500)
 
 
+@pytest.mark.parametrize(("power", "planned", "asked"), [(2400, 59, 0), (2400, 179, 0), (2400, 180, 180), (800, 59, 0), (800, 60, 60), (2400, -59, -59)])
+def test_individual_drops_a_delivery_under_the_minimum_of_the_device(power: int, planned: int, asked: int) -> None:
+    # 7.5 % of the rated power: under it the panels fill the pack instead; charging stays as planned
+    d = FakeDevice("d1", 50.0, power)
+    d.individual = planned
+    run(make_distribution([d], DistributionMode.INDIVIDUAL), 0, 1000.0, 2)
+    assert d.power_setpoint == asked
+
+
+@pytest.mark.parametrize(("kwh", "soc_limit", "counted"), [(10.0, 0, 300), (10.0, 1, 0), (0.0, 0, 0)])
+def test_only_solar_that_passes_a_full_or_missing_pack_is_house_baseline(kwh: float, soc_limit: int, counted: int) -> None:
+    # with room in the pack the bypass follows our own setpoint, so what it delivers is ours
+    d = FakeDevice("d1", 50.0, kwh=kwh)
+    d.bypass, d.solar, d.power_actual, d.soc_limit = True, 300, 300, soc_limit
+    assert make_distribution([d]).update_telemetry(0) == counted
+
+
 def test_a_solve_sets_the_individual_setpoint_of_every_battery_with_storage() -> None:
     # the AC setpoint of this quarter: discharge plus own solar out, minus charging, in W; the slow one charges from the first quarter
     fast, slow, bare = FakeDevice("fast", 10.0, power=2400, kwh=4.0), FakeDevice("slow", 10.0, power=800, kwh=4.0), FakeDevice("bare", 0.0, kwh=0.0)

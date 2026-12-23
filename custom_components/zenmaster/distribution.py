@@ -383,8 +383,8 @@ class Distribution(EntityDevice):
         for d in self.devices:
             if d.state <= DeviceState.EXTERNAL:
                 continue  # not ours: it sits in the meter reading like any other load
-            # a bypassing device counts the DC solar that passes through as house baseline; the off-grid socket sits in the grid side only with smartMode 0, so only then it is added back with its sign (negative is a feed-in)
-            power_actual += d.power_actual - (min(d.power_actual, d.solar) if d.bypass else 0) + (0 if d.smart_mode else d.grid_off_power)
+            # a passing device counts the DC solar that passes through as house baseline; the off-grid socket sits in the grid side only with smartMode 0, so only then it is added back with its sign (negative is a feed-in)
+            power_actual += d.power_actual - (min(d.power_actual, d.solar) if d.passing else 0) + (0 if d.smart_mode else d.grid_off_power)
             kwh += d.kwh * (d.soc - d.soc_min) / 100
             self.sp[d.power_phase or Phase.all] += d.power_setpoint  # Phase.all is 0, so a device without a known phase lands on the three-phase slot as well
             self.actual[d.power_phase or Phase.all] += d.power_actual
@@ -509,7 +509,12 @@ class Distribution(EntityDevice):
         # the batteries of a free phase, and those without a known phase, their own setpoint on every P1 tick
         for d in self.devices:
             if d.individual is not None and not (d.power_phase and self.phase_limited[d.power_phase]):
-                d.power(d.individual, self.mode)
+                # a delivery under the device's own minimum is dropped: its panels fill the pack instead
+                d.power(0 if 0 < d.individual < self.floor(d, False) else d.individual, self.mode)
+
+    def floor(self, d: DistributionDevice, charging: bool) -> int:
+        # the least a device runs at this way: its own percentage of its rating, never under RANGE_MIN
+        return int(max(RANGE_MIN, abs(d.power_profile[charging].power) * (MIN_CHARGE if charging else MIN_DISCHARGE) // 100))
 
     def distribute_power(self, setpoint: int, order: list[DistributionDevice]) -> None:
         """The setpoint over the devices that already run this way, weighted by rated power and the room in the pack; a standing one starts at its own minimum when the running ones would pass twice their optimal band."""
@@ -524,7 +529,7 @@ class Distribution(EntityDevice):
         floors: dict[DistributionDevice, int] = {}  # the least each device runs at this way: its own percentage of its rating, never under RANGE_MIN
         rated = optimal = weight = 0
         for d in order:
-            floors[d] = int(max(RANGE_MIN, abs(d.power_profile[charging].power) * (MIN_CHARGE if charging else MIN_DISCHARGE) // 100))
+            floors[d] = self.floor(d, charging)
             if d.power_actual * sign > 0:
                 running.append(d)
                 p_max = abs(d.power_profile[charging].power)
