@@ -117,7 +117,7 @@ def test_power_waits_for_the_measured_power_of_the_last_command() -> None:
     async def scenario() -> None:
         for connection in (ConnectionType.ZENSDK, ConnectionType.LOCAL):
             d = make_device()
-            d.connection = connection
+            d.connection, d._silent = connection, 1  # over zenSDK only after a failed reading
             sent = lambda: d.device_queue.qsize() if connection == ConnectionType.ZENSDK else len(d.mqtt.published)
             d.power(700, DistributionMode.MANUAL)
             d.input_limit, d.output_limit = 0, 700  # the echo is in
@@ -174,15 +174,17 @@ def test_power_hyper_publishes_hemsep() -> None:
     asyncio.run(scenario())
 
 
-def test_a_device_just_read_gets_every_setpoint() -> None:
-    # the last command is still under way: a change from 20 W goes out all the same, a smaller one or a missed read waits
+def test_a_steered_device_gets_every_setpoint() -> None:
+    # the last command is still under way: a change from 20 W goes out all the same, a smaller one, a failed reading or individual waits
     async def scenario() -> None:
         d = make_device()
         d.connection = ConnectionType.ZENSDK
-        for watts, fresh, setpoint in ((700, True, 700), (300, True, 300), (319, True, 300), (281, True, 300), (320, True, 320), (900, False, 320), (0, True, 0), (0, True, 0), (60, True, 60)):
-            d._fresh = fresh
+        for watts, silent, setpoint in ((700, 0, 700), (300, 0, 300), (319, 0, 300), (281, 0, 300), (320, 0, 320), (900, 1, 320), (0, 0, 0), (0, 0, 0), (60, 0, 60)):
+            d._silent = silent
             d.power(watts, DistributionMode.SMART)
-            assert d.power_setpoint == setpoint and not d._fresh
+            assert d.power_setpoint == setpoint
+        d.power(900, DistributionMode.INDIVIDUAL)
+        assert d.power_setpoint == 60
         assert d.device_queue.qsize() == 5
         # the power has not followed after POWER_MAX_TIME: the same one goes again
         d.power_since = 0.0
@@ -653,25 +655,21 @@ def test_a_device_that_only_answers_empty_goes_offline(monkeypatch) -> None:
 
 
 def test_a_device_goes_offline_after_five_failed_rounds_with_a_pause_between_them(monkeypatch, caplog) -> None:
-    # the local API does not answer: four rounds each end in a pause that gives the device time to recover, the fifth takes it offline
+    # the local API does not answer: four rounds in a row leave it on zenSDK, the fifth takes it offline
     async def scenario() -> None:
         class Dead:
             def get(self, url: str, headers=None, timeout=None):
                 raise OSError("no route")
 
         monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: Dead())
-        monkeypatch.setattr(zendure_module, "RETRY_S", 0.2)
         d = make_device()
         d.unload()  # the rounds are driven by hand
         d.ip, d.connection = "1.2.3.4", ConnectionType.ZENSDK
-        begin = time.monotonic()
         for _ in range(4):
             await d.cmd_zensdk(None)
-            await d.refresh()  # a miss of the read before the setpoint is no failed round
-        assert d.connection == ConnectionType.ZENSDK and d._silent == 4 and time.monotonic() - begin > 0.7
-        begin = time.monotonic()
+        assert d.connection == ConnectionType.ZENSDK and d._silent == 4
         await d.cmd_zensdk(None)
-        assert d.connection == ConnectionType.OFFLINE and time.monotonic() - begin < 0.15
+        assert d.connection == ConnectionType.OFFLINE
 
     asyncio.run(scenario())
 
@@ -1107,68 +1105,71 @@ class SlowSession(FakeSession):
         return Response(json.dumps(self.report), self.delay)
 
 
-def test_refresh_reads_the_power_and_leaves_a_slow_device_at_its_last_value(monkeypatch) -> None:
-    # an answer in time brings the power; a late one costs 0.2 s, keeps the last value and is no failed round; a device on the broker is not asked
+def test_the_meter_sees_the_reading_of_a_moment_ago(monkeypatch) -> None:
+    # over zenSDK the newest reading that is at least 0.9 s old counts, whatever the rhythm of the meter; without one, and on the broker, the last value
     async def scenario() -> None:
-        session = SlowSession({"properties": {"outputHomePower": 600}}, 0.0)
-        monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: session)
+        now = [1000.0]
         d = make_device()
-        d.unload()  # the rounds are driven by hand
-        d.ip, d.connection = "1.2.3.4", ConnectionType.ZENSDK
-        await d.refresh()
-        assert d.power_actual == 600 and d._fresh
-        session.report, session.delay = {"properties": {"outputHomePower": 900}}, 0.6
-        begin = time.monotonic()
-        await d.refresh()
-        assert time.monotonic() - begin < 0.5
-        assert d.power_actual == 600 and d._silent == 0 and d.connection == ConnectionType.ZENSDK and not d._fresh
-        d.connection = ConnectionType.LOCAL
-        await d.refresh()
-        assert session.gets == 2
+        d.unload()
+        monkeypatch.setattr(zendure_module.time, "time", lambda: now[0])
+        d.connection = ConnectionType.ZENSDK
+        d.update_properties({"properties": {"outputHomePower": 800}}, 1000.0)
+        assert d.power_metered == 800
+        for at, watts in ((1000.5, 900), (1000.75, 1000), (1001.0, 1200)):
+            d.update_properties({"properties": {"outputHomePower": watts}}, at)
+        for now[0], watts in ((1001.0, 800), (1001.5, 900), (1001.7, 1000), (1002.0, 1200), (1010.0, 1200)):
+            assert d.power_metered == watts
+        now[0], d.connection = 1001.0, ConnectionType.LOCAL
+        assert d.power_metered == 1200
 
     asyncio.run(scenario())
 
 
-def test_an_answer_ends_the_pause_after_a_failed_round(monkeypatch) -> None:
-    # one failed round pauses the loop for 30 s; the read before the setpoint gets an answer again, and the command that waited goes out at once
+def test_the_loop_reads_fast_until_the_setpoint_is_reached(monkeypatch) -> None:
+    # after a command the first reading comes on 0.5 s, then every 0.25 s; within 20 W of the setpoint, or after the longest time, every 2 s again
     async def scenario() -> None:
-        session = SlowSession({"properties": {"electricLevel": 55}}, 5.0)
+        session = SlowSession({"properties": {"outputHomePower": 0}}, 0.0)
         monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: session)
         d = make_device()
         d.ip, d.connection, d._msg_update = "1.2.3.4", ConnectionType.ZENSDK, time.time()
         d.set_state(DeviceState.ACTIVE)
-        assert await wait_for(lambda: d._silent == 1, timeout=5.0)
-        d.device_queue.put_nowait((Command.POWER, {"properties": {"outputLimit": 100}}))
-        await d.refresh()
-        await asyncio.sleep(0.1)
-        assert not session.posts and d._silent == 1
-        session.delay = 0.0
-        await d.refresh()
-        assert await wait_for(lambda: session.posts, timeout=0.5) and d._silent == 0
+        d.power(600, DistributionMode.SMART)
+        assert await wait_for(lambda: session.posts, timeout=1.0)
+        await asyncio.sleep(0.4)
+        assert session.gets == 0
+        await asyncio.sleep(0.8)
+        assert 3 <= session.gets <= 4
+        session.report = {"properties": {"outputHomePower": 585}}
+        assert await wait_for(lambda: d.power_actual == 585, timeout=1.0)
+        reads = session.gets
+        await asyncio.sleep(1.0)
+        assert session.gets == reads
+        # a battery that never gets there
+        monkeypatch.setattr(zendure_module, "POLL_FAST_MAX_S", 1.0)
+        d.power(300, DistributionMode.SMART)
+        await asyncio.sleep(1.4)
+        reads = session.gets
+        await asyncio.sleep(1.0)
+        assert session.gets == reads
         d.unload()
 
     asyncio.run(scenario())
 
 
-def test_the_loop_reads_only_when_no_report_came_in(monkeypatch) -> None:
-    # a silent meter: the loop polls every 2 s itself; with a report during the wait it does not, and a command is sent without a read behind it
+def test_a_failed_reading_is_tried_again_after_two_seconds(monkeypatch) -> None:
+    # a miss while the power moves: the next reading comes 2 s later, and the first answer counts it as back
     async def scenario() -> None:
-        session = SlowSession({"properties": {"electricLevel": 55}}, 0.0)
+        session = SlowSession({"properties": {"outputHomePower": 0}}, 5.0)
         monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: session)
         d = make_device()
         d.ip, d.connection, d._msg_update = "1.2.3.4", ConnectionType.ZENSDK, time.time()
         d.set_state(DeviceState.ACTIVE)
-        assert await wait_for(lambda: session.gets == 1, timeout=3.0)
-        await asyncio.sleep(0.3)
-        await d.refresh()
-        rounds = d.rounds
-        assert await wait_for(lambda: d.rounds > rounds, timeout=3.0)
-        assert session.gets == 2
-        d.device_queue.put_nowait((Command.POWER, {"properties": {"outputLimit": 100}}))
-        assert await wait_for(lambda: session.posts, timeout=1.0)
-        await asyncio.sleep(0.1)
-        assert session.gets == 2
-        assert await wait_for(lambda: session.gets == 3, timeout=3.0)
+        d.power(600, DistributionMode.SMART)
+        assert await wait_for(lambda: d._silent == 1, timeout=3.0)
+        session.delay, reads = 0.0, session.gets
+        await asyncio.sleep(1.5)
+        assert session.gets == reads
+        assert await wait_for(lambda: d._silent == 0, timeout=1.0) and d.connection == ConnectionType.ZENSDK
         d.unload()
 
     asyncio.run(scenario())

@@ -35,6 +35,7 @@ from .switch import HaSwitch
 _LOGGER = logging.getLogger(__name__)
 
 RANGE_MIN = 50  # minimal watts
+PAIR_S = 0.03  # s in which consumed and produced of one meter message both arrive
 MIN_DISCHARGE = 7.5  # % of a device's rated discharge power: the least it runs at, under it the efficiency drops
 MIN_CHARGE = 8  # % of its rated charge power, the same for charging
 RUN_MIN_S = 150  # s a started device runs at least before the stop rule may stop it
@@ -140,7 +141,7 @@ class Distribution(EntityDevice):
         self.reverse_delta = 0.0  # 0 = no reversal running, otherwise watt-seconds left until the flip
         self.p1_time = 0.0
         self.p1_latest: tuple[int, list[float], float] = (0, [0, 0, 0, 0], 0.0)  # the newest meter reading: total, per phase, time
-        self.refreshing = False  # the devices are being read for a meter reading
+        self.p1_waiting = False  # the other half of a consumed/produced pair is on its way
         self.wear_date = 0.0
         self.order_date = 0.0
         self.setpoint_avg = 0.0
@@ -338,18 +339,14 @@ class Distribution(EntityDevice):
                     d.power(0, self.mode)
 
     async def _process_p1(self, p1: int, power: list[float], now: float) -> None:
-        # one calculation at a time, on the newest meter reading
+        # consumed and produced report one after the other: one calculation, on the newest of both
         self.p1_latest = p1, power, now or time.time()
-        if self.refreshing:
-            return
-
-        # where the meter steers, all devices are read first, at once
-        if self.mode not in (DistributionMode.OFF, DistributionMode.INDIVIDUAL):
-            self.refreshing = True
-            try:
-                await asyncio.gather(*(d.refresh() for d in self.devices))
-            finally:
-                self.refreshing = False
+        if len(self.p1_entities[Phase.all]) > 1:
+            if self.p1_waiting:
+                return
+            self.p1_waiting = True
+            await asyncio.sleep(PAIR_S)
+            self.p1_waiting = False
         p1, power, now = self.p1_latest
         self.power = power  # what the meter shows per phase, slot 0 is the three-phase slot and stays 0
 
@@ -399,10 +396,11 @@ class Distribution(EntityDevice):
             if d.state <= DeviceState.EXTERNAL:
                 continue  # not ours: it sits in the meter reading like any other load
             # a passing device counts the DC solar that passes through as house baseline; the off-grid socket sits in the grid side only with smartMode 0, so only then it is added back with its sign (negative is a feed-in)
-            power_actual += d.power_actual - (min(d.power_actual, d.solar) if d.passing else 0) + (0 if d.smart_mode else d.grid_off_power)
+            power = d.power_metered
+            power_actual += power - (min(power, d.solar) if d.passing else 0) + (0 if d.smart_mode else d.grid_off_power)
             kwh += d.kwh * (d.soc - d.soc_min) / 100
             self.sp[d.power_phase or Phase.all] += d.power_setpoint  # Phase.all is 0, so a device without a known phase lands on the three-phase slot as well
-            self.actual[d.power_phase or Phase.all] += d.power_actual
+            self.actual[d.power_phase or Phase.all] += power
             self.available[d.power_phase or Phase.all] += d.power_profile[False].available_power(d)
 
         # live display sensors from current telemetry (every P1 tick, regardless of mode)
