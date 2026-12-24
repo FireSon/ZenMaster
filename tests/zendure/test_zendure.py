@@ -174,6 +174,25 @@ def test_power_hyper_publishes_hemsep() -> None:
     asyncio.run(scenario())
 
 
+def test_a_device_just_read_gets_every_setpoint() -> None:
+    # the last command is still under way: a change from 20 W goes out all the same, a smaller one or a missed read waits
+    async def scenario() -> None:
+        d = make_device()
+        d.connection = ConnectionType.ZENSDK
+        for watts, fresh, setpoint in ((700, True, 700), (300, True, 300), (319, True, 300), (281, True, 300), (320, True, 320), (900, False, 320), (0, True, 0), (0, True, 0), (60, True, 60)):
+            d._fresh = fresh
+            d.power(watts, DistributionMode.SMART)
+            assert d.power_setpoint == setpoint and not d._fresh
+        assert d.device_queue.qsize() == 5
+        # the power has not followed after POWER_MAX_TIME: the same one goes again
+        d.power_since = 0.0
+        d.power(60, DistributionMode.SMART)
+        assert d.device_queue.qsize() == 6
+        d.unload()
+
+    asyncio.run(scenario())
+
+
 def test_a_broker_command_asks_for_the_measured_power() -> None:
     # over the broker the device reports on its own clock: after a command the two powers are asked by name, every second until the power is in
     async def scenario() -> None:
@@ -1097,12 +1116,12 @@ def test_refresh_reads_the_power_and_leaves_a_slow_device_at_its_last_value(monk
         d.unload()  # the rounds are driven by hand
         d.ip, d.connection = "1.2.3.4", ConnectionType.ZENSDK
         await d.refresh()
-        assert d.power_actual == 600
+        assert d.power_actual == 600 and d._fresh
         session.report, session.delay = {"properties": {"outputHomePower": 900}}, 0.6
         begin = time.monotonic()
         await d.refresh()
         assert time.monotonic() - begin < 0.5
-        assert d.power_actual == 600 and d._silent == 0 and d.connection == ConnectionType.ZENSDK
+        assert d.power_actual == 600 and d._silent == 0 and d.connection == ConnectionType.ZENSDK and not d._fresh
         d.connection = ConnectionType.LOCAL
         await d.refresh()
         assert session.gets == 2

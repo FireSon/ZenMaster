@@ -338,12 +338,12 @@ class Distribution(EntityDevice):
                     d.power(0, self.mode)
 
     async def _process_p1(self, p1: int, power: list[float], now: float) -> None:
-        # one calculation at a time: a reading that comes in while the devices are read takes the place of the one that waits for them
+        # one calculation at a time, on the newest meter reading
         self.p1_latest = p1, power, now or time.time()
         if self.refreshing:
             return
 
-        # where the meter steers, every device is read first, all at once, so the measured power belongs to this meter reading
+        # where the meter steers, all devices are read first, at once
         if self.mode not in (DistributionMode.OFF, DistributionMode.INDIVIDUAL):
             self.refreshing = True
             try:
@@ -579,7 +579,9 @@ class Distribution(EntityDevice):
                 if self.pwr_low > p_max * (STOP_CHARGE if charging else STOP_DISCHARGE) and self.p1_time - self.run_since.get(d, 0.0) >= RUN_MIN_S:
                     share = 0
             d.power(sign * share, self.mode)
-            demand -= share
+            # a change too small to send goes to the next device; the solar a device passes is no part of the demand
+            done = sign * (max(0, d.power_setpoint - d.solar) if d.passing else d.power_setpoint)
+            demand = max(0, demand - (done if abs(done - share) < d.DEADBAND_W else share))
 
         # start standing devices at their own minimum until the excess is covered, not when the excess stays under the next one's minimum: in the plan's order while optimize follows it,
         # otherwise the emptiest first when charging and the fullest first when discharging

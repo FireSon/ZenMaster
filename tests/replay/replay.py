@@ -41,6 +41,8 @@ LAG_ENABLED = True  # False reproduces the old optimistic bound, where a device 
 
 class ReplayDevice(DistributionDevice):
     # the vendor contract, reduced to what a replay needs: remember the clamped command, follow it, drain the pack
+    DEADBAND_W = 20  # as the SolarFlow
+
     def __init__(self, hass, spec: dict) -> None:
         super().__init__(hass, spec["key"], [ProfileDischarge(spec["power_discharge"]), ProfileCharge(spec["power_charge"])])
         self.kwh = spec["kwh"]
@@ -65,14 +67,14 @@ class ReplayDevice(DistributionDevice):
         elif level <= 1:
             watts = min(self.solar, watts)
 
-        # the echo: until the queued command has been applied the device is busy with it, REPORT_WAIT_S at most
-        if self.applied != self.power_setpoint and self.now - self.power_since < REPORT_WAIT_S:
+        # the driver's rule for a device that was just read: a change from DEADBAND_W goes out at once, a smaller one waits until the last command has been applied, REPORT_WAIT_S at most
+        if abs(watts - self.power_setpoint) < self.DEADBAND_W and self.applied != self.power_setpoint and self.now - self.power_since < REPORT_WAIT_S:
             return self.power_actual
 
-        # the driver's rule: no command while both the measured power and the last setpoint sit within 10 W of the target; otherwise it
+        # no command while both the measured power and the last setpoint sit within DEADBAND_W of the target; otherwise it
         # goes out (again), SENT until the power follows. The device takes one command per PROCESS_S, in order, with one waiting
         # place: a command that would wait longer than a period is dropped (measured 25 percent lost at 1 Hz, none at 2 s)
-        if abs(self.power_actual - watts) < 10 and abs(self.power_setpoint - watts) < 10:
+        if abs(self.power_actual - watts) < self.DEADBAND_W and abs(self.power_setpoint - watts) < self.DEADBAND_W:
             return self.power_actual
         if self.power_setpoint != watts:
             self.power_since = self.now

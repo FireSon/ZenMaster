@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -41,7 +42,7 @@ _LOGGER = logging.getLogger(__name__)
 
 HTTP_HEADER = {"content-type": "application/json; charset=UTF-8"}
 HTTP_TIMEOUT = ClientTimeout(total=1)
-REFRESH_TIMEOUT = ClientTimeout(total=0.2)  # the read right before the setpoint: a slower device counts with its last value, the fleet does not wait for it
+REFRESH_TIMEOUT = ClientTimeout(total=0.2)  # the read before the setpoint: a slower device counts with its last value
 OFFLINE_TIMEOUT = 2400.0  # some devices report in bursts with more than a minute of silence in between
 STREAM_TIMEOUT = 180.0  # zenSDK is polled every 2 s and BLE pushes continuously: this long without a report is a lost device, not a burst
 OFFLINE_POLLS = 5  # failed zenSDK rounds in a row before the device counts as offline
@@ -67,6 +68,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
     """Zendure battery device with MQTT/HTTP/BLE communication."""
 
     HEMS = False  # steered over hemsEP: the hems flag is then raised and left up
+    DEADBAND_W = 20  # W: a smaller change is not sent, the fleet gives it to the next device
     POWER_MAX_TIME = 5  # s a command has to show in the measured power: ZenSDK reports it after ~3.1 s (#1844), the broker after 1.1 to 2.4 s
 
     CONFIG = [
@@ -96,6 +98,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.entities["charge_max_power"].update_value(self.charge_max_power)
         self._msg_update = 0.0
         self._silent = 0  # zenSDK rounds without an answer in a row
+        self._fresh = False  # the power was read for this meter reading
         self._answered = asyncio.Event()  # an answer over the local API: it ends the pause after a failed round
         self._own_broker_set = False  # a zenSDK 3 device reachable over HTTP is moved to the own broker once per run
         self.mqtt: mqtt.Client | None = None
@@ -299,8 +302,11 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         if self.passing and watts > 0 and mode not in (DistributionMode.INDIVIDUAL, DistributionMode.MANUAL):
             watts = min(self.power_profile[0].power, watts + self.solar)
 
-        # the device is busy with its last command until its measured power follows, on every connection; POWER_MAX_TIME at most
-        if not self.power_reached(time.time()) and time.time() - self.power_since < self.POWER_MAX_TIME:
+        # a change goes out at once when the power was just read; otherwise the device first gets POWER_MAX_TIME to follow its last command
+        now = time.time()
+        changed = self._fresh and abs(watts - self.power_setpoint) >= self.DEADBAND_W
+        self._fresh = False
+        if not changed and not self.power_reached(now) and now - self.power_since < self.POWER_MAX_TIME:
             return self.power_actual
 
         if not self.new_setpoint(watts):
@@ -497,8 +503,8 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                     case ConnectionType.ZENSDK:
                         # a measured value every second until the power follows the last command, as on the broker
                         timeout = 1 if not self.power_reached(time.time()) else 2
-                        # no read when a report came in during the wait, nor right after a command: refresh reads at every meter reading
-                        await self.cmd_zensdk(value, self._msg_update < (start if cmd == Command.TIMEOUT else time.time() - timeout))
+                        # refresh reads at every meter reading, the loop only when no report came in
+                        await self.cmd_zensdk(value, cmd == Command.TIMEOUT and self._msg_update < start)
                     case ConnectionType.BLE:
                         timeout = 2
                         if cmd != Command.TIMEOUT:
@@ -520,10 +526,11 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                     self.device_queue.task_done()
 
     async def refresh(self) -> None:
-        # only on zenSDK, the broker and BLE push their reports; a miss is left to the device loop, which counts them
+        # the broker and BLE push their reports; a miss is counted by the device loop only
+        self._fresh = False
         if self.connection == ConnectionType.ZENSDK:
             try:
-                await self._read_report(async_get_clientsession(self.hass), REFRESH_TIMEOUT)
+                self._fresh = await self._read_report(async_get_clientsession(self.hass), REFRESH_TIMEOUT)
             except Exception as err:
                 _LOGGER.debug("ZENSDK refresh missed for %s: %r", self.device_id, err)
 
@@ -565,13 +572,10 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                     self._silent = 0
                     self._connected(ConnectionType.OFFLINE)
                 else:
-                    # refresh goes on asking meanwhile: the first answer ends the pause, so a waiting command goes out at once
+                    # the first answer ends the pause
                     self._answered.clear()
-                    try:
-                        async with asyncio.timeout(RETRY_S):
-                            await self._answered.wait()
-                    except asyncio.TimeoutError:
-                        pass
+                    with contextlib.suppress(asyncio.TimeoutError):
+                        await asyncio.wait_for(self._answered.wait(), RETRY_S)
 
     def _connected(self, kind: ConnectionType) -> None:
         # the connection a round ended on; a change is an event

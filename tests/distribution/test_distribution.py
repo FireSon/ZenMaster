@@ -1118,3 +1118,45 @@ def test_a_reading_during_the_read_replaces_the_waiting_one() -> None:
         assert seen[-1] == (50, 50) and d.reads == 2
 
     asyncio.run(scenario())
+
+
+class DeltaDevice(FakeDevice):
+    # sends no change under 20 W, and nothing while it is busy: the setpoint stays as it was
+    DEADBAND_W = 20
+    busy = False
+
+    def power(self, watts: int, mode: DistributionMode) -> int:
+        return self.power_actual if self.busy or abs(watts - self.power_setpoint) < self.DEADBAND_W else super().power(watts, mode)
+
+
+def test_a_change_too_small_to_send_goes_to_the_next_device() -> None:
+    # four devices at 300 W and 60 W more demand: 15 W each is under every delta, together it is not: the first one keeps 300 W, its 15 W go to the others
+    devices = [DeltaDevice(f"d{i}", 50.0) for i in range(4)]
+    dist = make_distribution(devices)
+    for d in devices:
+        d.power_setpoint = d.power_actual = 300
+    dist.distribute_power(1260, devices)
+    assert [d.power_setpoint for d in devices] == [300, 320, 320, 320]
+    # one that is busy with its last command leaves nothing: the others keep to their own share
+    devices[0].busy = True
+    dist.distribute_power(2400, devices)
+    assert [d.power_setpoint for d in devices] == [300, 600, 600, 600]
+    devices[0].busy = False
+    # charging counts the same way
+    for d in devices:
+        d.power_setpoint = d.power_actual = -300
+    dist.distribute_power(-1260, devices)
+    assert sorted(d.power_setpoint for d in devices) == [-320, -320, -320, -300]
+
+
+def test_the_bypassed_solar_in_a_setpoint_leaves_the_demand_alone() -> None:
+    # the first one passes 400 W of solar and is asked for that on top: only its own share comes off, the second one gets the rest
+    class Passing(FakeDevice):
+        def power(self, watts: int, mode: DistributionMode) -> int:
+            return super().power(watts + self.solar if watts > 0 else watts, mode)
+
+    passing, other = Passing("a", 90.0), FakeDevice("b", 90.0)
+    passing.bypass, passing.soc_limit, passing.solar = True, 1, 400
+    passing.power_actual, other.power_actual = 900, 500
+    make_distribution([passing, other]).distribute_power(1000, [passing, other])
+    assert passing.power_setpoint == 900 and other.power_setpoint == 500

@@ -144,7 +144,7 @@ class DistributionDevice(EntityDevice):
             self.on_phase()
 
     async def refresh(self) -> None:
-        """Vendor contract: bring power_actual up to date right before the fleet setpoint is worked out; a device whose reports come in by themselves does nothing."""
+        """Vendor contract: read power_actual now, before the fleet setpoint; a device that pushes its reports does nothing."""
 
     def power(self, watts: int, mode: DistributionMode) -> int:
         """Vendor contract: the device decides what it does with the request in this fleet mode; the return is the current power_actual."""
