@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { property } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
+import { phone } from '../layout.js';
 import type { Schema } from '../types.js';
 import { t } from '../service/i18n.js';
 import './zm-group.js';
@@ -23,6 +24,7 @@ export class ZmSettings extends LitElement {
       :host { display: block; }
       .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(500px, 1fr)); gap: 14px; }
       .empty { padding: 48px; text-align: center; color: var(--zm-text-faint); font-family: var(--zm-font-body); }
+      @media ${phone} { .grid { grid-template-columns: minmax(0, 1fr); } }
     `,
   ];
 

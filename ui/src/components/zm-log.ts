@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
+import { phone } from '../layout.js';
 import type { LogLine, DeviceCounts, HistoryDay } from '../types.js';
 import { api } from '../service/api.js';
 import { t } from '../service/i18n.js';
@@ -40,6 +41,16 @@ export class ZmLog extends LitElement {
       .diff { color: var(--zm-text-dim); }
       .hint { font-family: var(--zm-font-body); font-size: var(--zm-fs-m); color: var(--zm-text-dim); }
       .empty { padding: 48px; text-align: center; color: var(--zm-text-faint); font-family: var(--zm-font-body); }
+      @media ${phone} {
+        .bar { flex-wrap: wrap; margin: 6px 4px 10px; }
+        .copy { margin-left: auto; min-height: 38px; }
+        .seg { margin-left: 0; width: 100%; }
+        .seg button { flex: 1 1 auto; min-height: 38px; padding: 6px 4px; }
+        /* a line: its time, level and part on top, the text under them over the full width */
+        .line { grid-template-columns: auto auto minmax(0, 1fr); gap: 0 10px; padding: 6px 0; border-bottom: 1px solid var(--zm-border-2); }
+        .line span:last-child { grid-column: 1 / -1; }
+        th, td { white-space: nowrap; }
+      }
     `,
   ];
 

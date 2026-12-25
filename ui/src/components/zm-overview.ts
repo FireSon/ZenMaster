@@ -2,6 +2,7 @@ import { LitElement, html, css, svg, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import { tokens } from '../tokens.js';
+import { COMPACT, Media, PHONE, compact, handheld, phone } from '../layout.js';
 import { api } from '../service/api.js';
 import type { PlayKnobs, PlayTotals, Schema, Theme } from '../types.js';
 import { chartColors, flowOption } from '../charts.js';
@@ -23,7 +24,9 @@ const SCENARIO_ICON = svg`<svg width="16" height="16" viewBox="0 0 24 24" fill="
 const LBL = 290;  // px: the name column, and the chart's left edge, so the rows and the plan share one time axis
 const RSP = 54;   // px: the price axis right of the chart, kept free on every row
 const NARROW = window.matchMedia('(max-width: 760px)');  // the phone: the chart and the rows scroll sideways under a narrow name column that stays put
-const LBL_NARROW = 160;  // px: the name column on the phone
+const LBL_NARROW = 160;  // px: the name column in that layout
+const LBL_PHONE = 124;  // px: the name column on a phone, the reading under the name
+const LBL_COMPACT = 262;  // px: the name column on a phone on its side
 
 // ConnectionType from device.py: 0 offline, 1 local broker, 2 cloud, 3 zensdk (http), 4 ble
 const CONN_COLOR: Record<number, string> = { 0: '#e8645a', 1: '#4a90d9', 2: '#1fb89a', 3: '#3aa0c9', 4: '#4a90d9' };
@@ -73,8 +76,13 @@ export class ZmOverview extends LitElement {
   private get _pd() { return this._playOn ? this.play : null; }  // the scenario shown beside the real plan, once a run gave one
   private _option: any = null;  // the chart option, rebuilt only when the plan or the theme changes, not on every hass update
   private _onePhase = false;  // a one-phase connection: no phase behind a name; set when the config changes, not on every call
+  private _phone = new Media(this, PHONE);
+  private _compact = new Media(this, COMPACT);
+  // the devices tab of a small screen: a card per device instead of a row on the time axis, so no chart above it
+  private get _cards() { return this.view === 'tiles' && (this._phone.matches || this._compact.matches); }
+  private _lblWas = 0;  // the name column the chart option was built for
   private _onNarrow = () => { this._narrow = NARROW.matches; };
-  private get _lbl() { return this._narrow ? LBL_NARROW : LBL; }
+  private get _lbl() { return this._phone.matches ? LBL_PHONE : this._narrow ? LBL_NARROW : this._compact.matches ? LBL_COMPACT : LBL; }
 
   // follow the phone layout when the screen turns or the window is resized past it
   connectedCallback() { super.connectedCallback(); NARROW.addEventListener('change', this._onNarrow); }
@@ -82,10 +90,12 @@ export class ZmOverview extends LitElement {
 
   willUpdate(changed: Map<string, unknown>) {
     // a new option object resets the chart and drops its tooltip; hass changes several times a second; with play on the chart draws the scenario instead of the real plan
-    if (changed.has('d') || changed.has('_dayD') || changed.has('_day') || changed.has('theme') || changed.has('_narrow') || changed.has('play') || changed.has('playing')) {
+    if (changed.has('d') || changed.has('_dayD') || changed.has('_day') || changed.has('theme') || changed.has('_narrow') || changed.has('play') || changed.has('playing') || this._lblWas !== this._lbl) {
+      this._lblWas = this._lbl;
       const o: any = this._shown ? flowOption(this._pd ?? this._shown, chartColors(this.theme), this._lbl) : null;
       // on the phone a smaller tooltip that stays inside the chart, which the sideways scroll would clip
       if (o && this._narrow) o.tooltip = { ...o.tooltip, confine: true, padding: 6, textStyle: { ...o.tooltip.textStyle, fontSize: 11 } };
+      if (o && (this._phone.matches || this._compact.matches)) o.legend = { ...o.legend, itemGap: 6, textStyle: { ...o.legend.textStyle, fontSize: this._compact.matches ? 10 : 11 } };
       this._option = o;
     }
     // the connection's phases follow the config
@@ -217,6 +227,59 @@ export class ZmOverview extends LitElement {
       .addbtn:hover { color: var(--zm-text); border-color: var(--zm-text-faint); }
       .addbtn:disabled { opacity: 0.5; cursor: default; }
       .empty { padding: 48px; text-align: center; color: var(--zm-text-faint); font-family: var(--zm-font-body); }
+      @media ${handheld} {
+        .nav button, .addbtn { min-height: 40px; }
+        .addbtn { padding: 6px 16px; }
+        /* no pointer to hover with: the readings of the flyout are on the devices tab */
+        .lbl:hover .dpop { display: none; }
+        .edit { opacity: 1; width: 32px; height: 32px; }
+        .acts button { height: 40px !important; }
+        .nav { height: auto; }
+        .nav.inline, .ctl.inline { max-width: none; }
+        .ctl.inline { padding: 8px 12px; gap: 10px; border-radius: 14px; margin-bottom: 10px; }
+        .ctl.inline .h { min-height: 32px; }
+        .ctl .fold { min-height: 32px; flex: 1 1 auto; justify-content: flex-end; }
+        /* the devices: no time axis, so no sideways scroll; a card per device with its readings under its name */
+        .tiles .wide { width: 100%; }
+        .tiles .rowsw { margin-top: 0; }
+        .tiles .row { height: auto; flex-wrap: wrap; border-radius: 12px; padding: 6px 4px 8px; }
+        .tiles .lbl { position: static; width: 100%; padding: 0 4px; background: none !important; }
+        .tiles .bat { display: flex; margin-left: 0; }
+        .tiles .bat:empty { display: none; }
+        .tiles .st { display: block; margin-left: 0; }
+        .tiles .lane.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; padding: 6px 4px 0; border-left: none; flex: 1 0 100%; }
+        .tiles .dtile { width: auto; }
+        .tiles .acts { grid-column: 1 / -1; padding: 0; margin: 0; }
+        .tiles .acts button { flex: 1 1 0; }
+        .tiles .rsp { display: none; }
+        .tiles .dtile .k { letter-spacing: 0; font-size: 10px; }
+      }
+      @media ${phone} {
+        .ctl .box { height: 42px; }
+        .ctl .fld > span { width: 96px; }
+        .plan.narrow .wide { width: 960px; }
+        .foot { flex-wrap: wrap; }
+        /* the planning: the name over the full column, the power and the charge under it */
+        .plan .lbl { flex-wrap: wrap; align-content: center; gap: 2px 6px; padding: 0 6px 0 4px; }
+        .plan .nm { flex: 1 0 100%; }
+        .plan .nm .m, .plan .edit { display: none; }
+        .plan .w { width: auto; font-size: var(--zm-fs-m); }
+        .plan .bat { display: flex; width: 44px; height: 15px; margin: 0 0 0 auto; padding: 1px; border-width: 1px; }
+        .plan .bat:empty { display: none; }
+        .plan .bat b { font-size: 10px; }
+      }
+      @media ${compact} {
+        .nav:not(.inline), .ctl:not(.inline) { width: ${LBL_COMPACT - 46}px; }
+        .nav:not(.inline) button { min-height: 34px; }
+        .tiles .rowsw > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; align-items: start; }
+        .tiles .row { background: var(--zm-zebra) !important; }
+        .ctl:not(.inline) { padding: 10px 12px; gap: 8px; }
+        .ctl:not(.inline) .fld > span { width: 62px; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; }
+        .nm .n a, .nm .n span { max-width: 100%; }
+        .lbl .edit { width: 26px; height: 26px; }
+        .plan .bat { width: 54px; margin-left: 4px; }
+        .plan .st { width: 72px; margin-left: 2px; }
+      }
     `,
   ];
 
@@ -418,7 +481,7 @@ export class ZmOverview extends LitElement {
     const opt = this.hass?.states?.[e.optimize]?.state === 'on';
     const modeName = (o: string) => opt ? `⚙ ${this.hass?.formatEntityState?.(mode, o) ?? o} · ${t('ui.devices.by_solver', 'solver')}` : this.hass?.formatEntityState?.(mode, o) ?? o;
     // on the phone the header folds the fields away and shows the mode instead of the version
-    const foldable = inline && this._narrow, folded = foldable && !this._ctlOpen;
+    const foldable = inline && (this._narrow || this._cards), folded = foldable && !this._ctlOpen;
     return html`
       <div class="ctl ${inline ? 'inline' : ''}">
         <div class="h"><span class="i"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"></path></svg></span>${t('ui.devices.controls', 'Controls')}${folded ? nothing : html`<span class="s">${this.version ? `v${this.version}` : t('ui.devices.steering', 'sturing')}</span>`}${foldable ? html`<button class="fold ${folded ? '' : 'open'}" @click=${() => { this._ctlOpen = !this._ctlOpen; }}>${folded && mode ? modeName(mode.state) : nothing}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>` : nothing}</div>
@@ -468,9 +531,9 @@ export class ZmOverview extends LitElement {
     return html`
       ${this._err ? html`<div class="err">${this._err}</div>` : nothing}
       ${this._narrow && this.view === 'plan' ? this._nav(true) : nothing}
-      ${!d || this._narrow ? this._controls(true) : nothing}
-      <div class=${this._narrow ? 'narrow' : ''} style="--lbl:${this._lbl}px"><div class="wide">
-      ${d ? html`<div class="top"><zm-chart class="flow" .option=${this._option}></zm-chart>${this._narrow || this.view !== 'plan' ? nothing : this._nav(false)}${this._narrow ? nothing : this._controls(false)}</div>` : nothing}
+      ${!d || this._narrow || this._cards ? this._controls(true) : nothing}
+      <div class="${this._narrow ? 'narrow' : ''} ${this.view}" style="--lbl:${this._lbl}px"><div class="wide">
+      ${d && !this._cards ? html`<div class="top"><zm-chart class="flow" .option=${this._option}></zm-chart>${this._narrow || this.view !== 'plan' ? nothing : this._nav(false)}${this._narrow ? nothing : this._controls(false)}</div>` : nothing}
       ${!devs.length && !cards.length
         ? html`<div class="empty">${t('ui.devices.empty', 'Geen Zendure-devices in de config.')}</div>`
         : html`<div class="rowsw">

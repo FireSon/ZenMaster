@@ -2,6 +2,7 @@ import { LitElement, html, svg, css, nothing, PropertyValues } from 'lit';
 import { state, property } from 'lit/decorators.js';
 import type { Plan, Schema, TabId, Theme, HistoryDay, PlayKnobs, PlayTotals, Explain } from './types.js';
 import { tokens } from './tokens.js';
+import { compact, handheld, phone } from './layout.js';
 import { api, type PlanReply } from './service/api.js';
 import { loadTranslations, t } from './service/i18n.js';
 import { STATIC_URL } from './service/ha.js';
@@ -46,6 +47,8 @@ export class ZmApp extends LitElement {
   @state() private _scenTot: PlayTotals | null = null;  // the totals of the scenario run
   @state() private _nowTot: PlayTotals | null = null;  // the totals of the reference run without knobs
   @state() private _playErr = '';
+  @property({ type: Boolean }) narrow = false;  // HA hides its sidebar: a phone needs a button to open it
+  @state() private _pop = '';  // the header tile whose popup a tap opened, on a small screen
   private _d: any = null;
   private _p: any = null;  // the chart data of the scenario
   private _playQueue: Promise<void> = Promise.resolve();  // the play runs, one after the other
@@ -60,6 +63,7 @@ export class ZmApp extends LitElement {
     // HA closes the websocket 5 minutes after the tab hides; reload on every reconnect and on tab return
     this.hass?.connection?.addEventListener?.('ready', this._onReconnect);
     document.addEventListener('visibilitychange', this._onVisible);
+    document.addEventListener('pointerdown', this._onOutside);
   }
 
   disconnectedCallback(): void {
@@ -68,6 +72,7 @@ export class ZmApp extends LitElement {
     this._unsubPlan = null;
     this.hass?.connection?.removeEventListener?.('ready', this._onReconnect);
     document.removeEventListener('visibilitychange', this._onVisible);
+    document.removeEventListener('pointerdown', this._onOutside);
   }
 
   private async _loadHistory(): Promise<void> {
@@ -84,6 +89,12 @@ export class ZmApp extends LitElement {
   private _onVisible = () => {
     if (!document.hidden) void this._load();
   };
+
+  // a tap beside an open popup closes it; one on its own tile is left to the tile
+  private _onOutside = (e: Event) => {
+    if (this._pop && !e.composedPath().some((n) => (n as Element).classList?.contains('zt'))) this._pop = '';
+  };
+  private _tap = (id: string) => () => { this._pop = this._pop === id ? '' : id; };
 
   // a dynamic price provider turns the solver on; without one the planning is hidden and the fleet, the solar groups and the settings stay
   private get _solver(): boolean { return (this._config?.price?.provider ?? 'none') !== 'none'; }
@@ -195,6 +206,7 @@ export class ZmApp extends LitElement {
       .logo .wordmark { display: flex; flex-direction: column; font-family: var(--zm-font-display); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.01em; text-transform: uppercase; white-space: nowrap; }
       .opt { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; transition: background .3s, box-shadow .3s, color .3s, border-color .3s; }
       .opts { display: flex; align-items: center; gap: 10px; margin-left: 6px; }
+      .menu { display: none; }
       /* the live figures next to the logo, one tile each with its own colour (--c) and tint (--t) */
       /* the tiles keep their own width; only when even that does not fit they wrap, right-aligned */
       .kpis { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; min-width: 0; }
@@ -272,6 +284,47 @@ export class ZmApp extends LitElement {
         .opt { width: 36px; height: 36px; }
         .kpis { order: 2; flex-basis: 100%; }
       }
+      /* the tiles fill the width in as few lines as they fit, and a tap opens a tile's popup over the full width */
+      @media ${handheld} {
+        .kpis { justify-content: stretch; gap: 8px; }
+        .kpi, .zt { flex: 1 1 auto; }
+        .kpi { min-width: 0; height: 52px; padding: 7px 10px 8px 11px; border-radius: 14px; }
+        .kpi.wide { gap: 10px; padding-top: 7px; justify-content: space-between; }
+        .kpi .col { gap: 5px; }
+        .kpi .h { gap: 5px; white-space: nowrap; }
+        .kpi .v.n { min-width: 0; }
+        .zt .zpop { display: none; position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); transform: none; width: auto; max-width: none; max-height: 62vh; overflow-y: auto; z-index: 70; }
+        .zt.open .zpop { display: block; }
+        .zt:not(.open) .zpop { display: none; }
+        .menu { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; margin-right: -6px; padding: 0; border: none; background: none; color: var(--zm-text-dim); cursor: pointer; }
+      }
+      @media ${phone} {
+        .wrap { padding: 0 10px calc(90px + env(safe-area-inset-bottom)); }
+        header.top { padding: 4px 0 10px; }
+        .tab { padding: 6px 1px; font-size: 10px; letter-spacing: -0.01em; min-height: 48px; }
+        .tab svg { width: 24px; height: 24px; }
+        .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tabbody { padding: 10px; border-radius: 18px; }
+        .opt { width: 40px; height: 40px; }
+      }
+      /* a phone on its side: the header on one line, the tabs where they are, higher to the touch */
+      @media ${compact} {
+        .wrap { padding: 0 14px 20px; }
+        header.top { gap: 12px; padding: 4px 0 8px; }
+        .logo img { height: 40px; width: 40px; }
+        .logo .wordmark { display: none; }
+        .opt { width: 40px; height: 40px; }
+        .tab { min-height: 38px; }
+        .tabbody { padding: 12px; }
+        .zt .zpop { left: auto; right: 12px; bottom: 12px; width: min(620px, 64vw); max-height: 80vh; }
+      }
+      @media (max-width: 760px) and (max-height: 500px) and (pointer: coarse) {
+        .tab { flex-direction: row; gap: 5px; min-height: 40px; padding: 2px; }
+        .tab svg { width: 18px; height: 18px; }
+        .tabs { padding-top: 3px; padding-bottom: calc(3px + env(safe-area-inset-bottom)); }
+        .wrap { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+        .zt .zpop { bottom: calc(56px + env(safe-area-inset-bottom)); max-height: 75vh; }
+      }
     `,
   ];
 
@@ -344,7 +397,7 @@ export class ZmApp extends LitElement {
       <div class="kpi wide" style="--c:${s.powerColor};--t:var(--zm-teal-soft)">
         <div class="col"><div class="h">${icon(svg`<path d="M13 2L4.5 13.5h6.5L10 22l9-12h-7z"></path>`)}${t('ui.app.power', 'Vermogen')}</div><div class="v n">${s.power}<small> W</small></div></div>
       </div>
-      <div class="zt" tabindex="0">
+      <div class="zt ${this._pop === 'solar' ? 'open' : ''}" tabindex="0" @click=${this._tap('solar')}>
         <div class="kpi wide" style="--c:#f5a623;--t:var(--zm-amber-soft)">
           <div class="col"><div class="h">${icon(svg`<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19"></path>`)}${t('ui.app.solar', 'Zon')}</div><div class="v">${s.solar}<small> W</small></div></div>
         </div>
@@ -354,7 +407,7 @@ export class ZmApp extends LitElement {
       <div class="kpi wide" style="--c:#f47a20;--t:var(--zm-orange-soft)">
         <div class="col"><div class="h">${icon(svg`<path d="M9 7.5V3M15 7.5V3"></path><path d="M6 7.5h12v3.5a6 6 0 0 1-12 0z"></path><path d="M12 17v4"></path>`)}${t('ui.app.consumers', 'Verbruikers')}</div><div class="v">${s.cons}<small> W</small></div></div>
       </div>
-      <div class="zt" tabindex="0">
+      <div class="zt ${this._pop === 'cost' ? 'open' : ''}" tabindex="0" @click=${this._tap('cost')}>
         <div class="kpi wide" style="--c:#1fb89a;--t:var(--zm-teal-soft)">
           ${s.cost != null ? html`<div class="col"><div class="h">${coin}${t('ui.app.cost', 'Kosten')}</div><div class="v">€${s.cost}</div></div>` : nothing}
           ${s.costExpected != null ? html`<div class="col"><div class="h">${t('ui.app.expected', 'Verwacht')}</div><div class="v">€${s.costExpected}</div></div>` : nothing}
@@ -378,6 +431,9 @@ export class ZmApp extends LitElement {
     return html`
       <div class="wrap" @zm-saved=${() => this._load()}>
         <header class="top">
+          ${this.embedded && this.narrow ? html`<button class="menu" title=${this.hass?.localize?.('ui.sidebar.sidebar_toggle') || 'Menu'} @click=${() => this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true }))}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+          </button>` : nothing}
           <div class="logo" title="Energy mastered. Zen at home.">
             <img src="${logoBase}/logo.png" alt="ZenMaster" />
             <div class="wordmark"><span style="color:#ff8a3d">Zen</span><span style="color:var(--zm-text)">Master</span></div>
