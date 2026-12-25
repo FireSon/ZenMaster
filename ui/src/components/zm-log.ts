@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
-import { phone } from '../layout.js';
+import { foldWide, phone } from '../layout.js';
 import type { LogLine, DeviceCounts, HistoryDay } from '../types.js';
 import { api } from '../service/api.js';
 import { t } from '../service/i18n.js';
@@ -51,6 +51,7 @@ export class ZmLog extends LitElement {
         .line span:last-child { grid-column: 1 / -1; }
         th, td { white-space: nowrap; }
       }
+      @media ${foldWide} { .bar { margin: 6px 0 10px; } .seg button { min-height: 36px; } .card { max-height: calc(100vh - 200px); } .line { grid-template-columns: 70px 70px 120px 1fr; } }
     `,
   ];
 

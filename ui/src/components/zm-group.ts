@@ -1,7 +1,7 @@
 import { LitElement, html, svg, css, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
-import { phone } from '../layout.js';
+import { foldTall, foldWide, phone } from '../layout.js';
 import { api } from '../service/api.js';
 import { t } from '../service/i18n.js';
 import { readValue } from '../fields.js';
@@ -210,6 +210,8 @@ export class ZmGroup extends LitElement {
         .ghostbtn { min-height: 40px; }
         input.zin, select.zin { min-height: 38px; }
       }
+      @media ${foldTall} { .fgrid:not(.one) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      @media ${foldWide} { .iconbtn { width: 40px; height: 40px; } input.zin, select.zin { min-height: 36px; } }
     `,
   ];
 

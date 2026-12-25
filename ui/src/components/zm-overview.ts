@@ -2,7 +2,7 @@ import { LitElement, html, css, svg, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import { tokens } from '../tokens.js';
-import { COMPACT, Media, PHONE, compact, handheld, phone } from '../layout.js';
+import { COMPACT, Media, PHONE, compact, foldTall, foldWide, handheld, phone } from '../layout.js';
 import { api } from '../service/api.js';
 import type { PlayKnobs, PlayTotals, Schema, Theme } from '../types.js';
 import { chartColors, flowOption } from '../charts.js';
@@ -280,6 +280,9 @@ export class ZmOverview extends LitElement {
         .plan .bat { width: 54px; margin-left: 4px; }
         .plan .st { width: 72px; margin-left: 2px; }
       }
+      /* a foldable, open: the cards two by two, so none lies across the fold */
+      @media ${foldTall} { .tiles .rowsw > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; } .tiles .row { background: var(--zm-zebra) !important; } }
+      @media ${foldWide} { .nav:not(.inline) button { min-height: 36px; } .tiles .rowsw > div { gap: 10px 12px; } }
     `,
   ];
 

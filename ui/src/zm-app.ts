@@ -2,7 +2,7 @@ import { LitElement, html, svg, css, nothing, PropertyValues } from 'lit';
 import { state, property } from 'lit/decorators.js';
 import type { Plan, Schema, TabId, Theme, HistoryDay, PlayKnobs, PlayTotals, Explain } from './types.js';
 import { tokens } from './tokens.js';
-import { compact, handheld, phone } from './layout.js';
+import { compact, foldTall, foldWide, handheld, phone } from './layout.js';
 import { api, type PlanReply } from './service/api.js';
 import { loadTranslations, t } from './service/i18n.js';
 import { STATIC_URL } from './service/ha.js';
@@ -318,6 +318,14 @@ export class ZmApp extends LitElement {
         .tabbody { padding: 12px; }
         .zt .zpop { left: auto; right: 12px; bottom: 12px; width: min(620px, 64vw); max-height: 80vh; }
       }
+      /* a foldable, open: more air than a phone, and popups the size of their text beside the fold instead of across it */
+      @media ${foldTall} {
+        .wrap { padding-left: 16px; padding-right: 16px; }
+        .tab { font-size: 11px; }
+        .tabbody { padding: 14px; }
+        .zt .zpop { left: auto; width: min(620px, calc(100vw - 24px)); }
+      }
+      @media ${foldWide} { .wrap { padding-bottom: calc(24px + env(safe-area-inset-bottom)); } .tab { min-height: 44px; min-width: 0; gap: 5px; padding-left: 4px; padding-right: 4px; font-size: 12.5px; } }
       @media (max-width: 760px) and (max-height: 500px) and (pointer: coarse) {
         .tab { flex-direction: row; gap: 5px; min-height: 40px; padding: 2px; }
         .tab svg { width: 18px; height: 18px; }
