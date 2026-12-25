@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from types import SimpleNamespace
 from datetime import datetime, timezone
@@ -1105,24 +1106,141 @@ class SlowSession(FakeSession):
         return Response(json.dumps(self.report), self.delay)
 
 
-def test_the_meter_sees_the_reading_of_a_moment_ago(monkeypatch) -> None:
-    # over zenSDK the newest reading that is at least 0.9 s old counts, whatever the rhythm of the meter; without one, and on the broker, the last value
+def test_the_meter_gets_the_calculated_power_over_its_second(monkeypatch) -> None:
+    # over zenSDK the device follows a setpoint after its wait at its rate, and the meter gets the mean over the last second; on the broker the last value
     async def scenario() -> None:
         now = [1000.0]
         d = make_device()
         d.unload()
         monkeypatch.setattr(zendure_module.time, "time", lambda: now[0])
         d.connection = ConnectionType.ZENSDK
-        d.update_properties({"properties": {"outputHomePower": 800}}, 1000.0)
-        assert d.power_metered == 800
-        for at, watts in ((1000.5, 900), (1000.75, 1000), (1001.0, 1200)):
-            d.update_properties({"properties": {"outputHomePower": watts}}, at)
-        for now[0], watts in ((1001.0, 800), (1001.5, 900), (1001.7, 1000), (1002.0, 1200), (1010.0, 1200)):
-            assert d.power_metered == watts
+        assert d.power_metered() == 0
+        d.update_properties({"properties": {"outputHomePower": 300}}, 1000.0)
+        assert d.power_metered() == 300
+        d._sent.append((1000.0, 700))
+        for now[0], low, high in ((1001.0, 300, 300), (1002.35, 400, 450), (1003.35, 640, 690), (1004.5, 700, 700)):
+            assert low <= d.power_metered() <= high, (now[0], d.power_metered())
         now[0], d.connection = 1001.0, ConnectionType.LOCAL
-        assert d.power_metered == 1200
+        assert d.power_metered() == 300
 
     asyncio.run(scenario())
+
+
+def test_a_device_that_followed_its_setpoint_counts_as_it_reports(monkeypatch) -> None:
+    # it stops at 650 W of the 700 W asked: once the calculation has arrived the reading counts, and the setpoint is not counted again
+    async def scenario() -> None:
+        now = [1000.0]
+        d = make_device()
+        d.unload()
+        monkeypatch.setattr(zendure_module.time, "time", lambda: now[0])
+        d.connection = ConnectionType.ZENSDK
+        d.update_properties({"properties": {"outputHomePower": 300}}, 1000.0)
+        d._sent.append((1000.0, 700))
+        d.update_properties({"properties": {"outputHomePower": 650}}, 1004.0)
+        assert not d._sent
+        for now[0] in (1005.0, 1007.0, 1020.0):
+            assert d.power_metered() == 650
+
+    asyncio.run(scenario())
+
+
+def test_a_jump_from_rest_teaches_the_wait_and_the_rate(monkeypatch) -> None:
+    # a slow device: it starts 2 s after the setpoint and moves 75 W/s, read every 0.25 s; wait and rate of that direction move towards it, the other direction stays
+    async def scenario() -> None:
+        d = make_device()
+        d.unload()
+        d.connection = ConnectionType.ZENSDK
+        d.update_properties({"properties": {"outputHomePower": 300}}, 1000.0)
+        d._jump = (1000.0, 300, 700, 0.0, 0)
+        d._sent.append((1000.0, 700))
+        for step in range(2, 40):
+            at = 1000.0 + step * 0.25
+            d.update_properties({"properties": {"outputHomePower": int(max(300, min(700, 300 + 75 * (at - 1002.0))))}}, at)
+        assert d._jump is None
+        assert 190 < d.ramp[True] < 215 and d.ramp[False] == zendure_module.RAMP_W_S
+        assert 1.4 < d.ramp_wait[True] < 1.6 and d.ramp_wait[False] == zendure_module.RAMP_WAIT_S
+
+    asyncio.run(scenario())
+
+
+def replay_recording(monkeypatch, name: str) -> tuple[float, float, float]:
+    # one recording of 24-12-2026 (SF2400, zenSDK) through the device: house demand jitter with the calculated power and with the 0.9 s old reading, and how far the calculation is from the readings
+    recording = json.load(open(os.path.join(os.path.dirname(__file__), "meter_second_20261224.json"), encoding="utf-8"))[name]
+    series = lambda key, at: next((watts for moment, watts in reversed(recording[key]) if moment <= at), recording[key][0][1])
+    events = sorted([(at, 0, watts) for at, watts in recording["sent"]] + [(at, 1, watts) for at, watts in recording["readings"]] + [(at, 2, watts) for at, watts in recording["meter"]])
+    result: list[float] = []
+
+    async def scenario() -> None:
+        now = [0.0]
+        d = make_device()
+        d.unload()
+        monkeypatch.setattr(zendure_module.time, "time", lambda: now[0])
+        d.connection = ConnectionType.ZENSDK
+        house: tuple[list[float], list[float]] = ([], [])
+        apart: list[float] = []
+        for now[0], kind, watts in events:
+            if kind == 0:
+                d._sent.append((now[0], watts))
+            elif kind == 1:
+                d.line_to(now[0])
+                apart.append(abs(d._line[-1][1] - watts))
+                d.update_properties({"properties": {"outputHomePower": watts}}, now[0])
+            elif now[0] > 16:
+                other = sum(series("other", now[0] - 0.95 + step / 10) for step in range(10)) / 10 if "other" in recording else 0
+                house[0].append(watts + other + d.power_metered())
+                house[1].append(watts + other + series("readings", now[0] - 0.9))
+        result.extend(sum(abs(b - a) for a, b in zip(h, h[1:])) / (len(h) - 1) for h in house)
+        result.append(sum(apart[100:]) / len(apart[100:]))
+
+    asyncio.run(scenario())
+    return result[0], result[1], result[2]
+
+
+def test_the_calculated_power_keeps_the_house_demand_flat_while_regulating(monkeypatch) -> None:
+    # 170 setpoints shortly after each other against a second battery as disturbance: the demand jumps half as much as with the 0.9 s old reading
+    calculated, reading, apart = replay_recording(monkeypatch, "control")
+    assert calculated < 32 and calculated < 0.6 * reading, (calculated, reading)
+    assert apart < 25, apart
+
+
+def test_the_calculated_power_follows_single_jumps(monkeypatch) -> None:
+    # jumps of 100, 400 and 800 W from rest: the calculation stays close to what the device reports; in this recording the meter ran a second behind, so the demand is not judged here
+    calculated, reading, apart = replay_recording(monkeypatch, "jumps")
+    assert apart < 25, apart
+
+
+def test_the_fleet_measures_how_old_the_meter_value_is(monkeypatch) -> None:
+    # four recordings of single jumps (SF2400, 24 and 25-12-2026) with a meter value that was 0, 0.65, 0.75 and 1 s old: the fleet finds that age from the jumps, and with it the house demand stays flat
+    recordings = json.load(open(os.path.join(os.path.dirname(__file__), "meter_second_20261224.json"), encoding="utf-8"))
+
+    async def scenario(name: str) -> tuple[float, float, float]:
+        recording, now = recordings[name], [0.0]
+        d = make_device()
+        d.unload()
+        monkeypatch.setattr(zendure_module.time, "time", lambda: now[0])
+        d.connection = ConnectionType.ZENSDK
+        dist = Distribution(fake_hass(), "entry")
+        dist.devices, dist.wear_date, dist.order_date, dist.mode = [d], float("inf"), float("inf"), DistributionMode.OFF
+        for e in dist.entities.values():
+            e.hass = None
+        house: tuple[list[float], list[float]] = ([], [])
+        for now[0], kind, watts in sorted([(at, 0, watts) for at, watts in recording["sent"]] + [(at, 1, watts) for at, watts in recording["readings"]] + [(at, 2, watts) for at, watts in recording["meter"]]):
+            if kind == 0:
+                d._sent.append((now[0], watts))
+                d.power_since = now[0]
+            elif kind == 1:
+                d.update_properties({"properties": {"outputHomePower": watts}}, now[0])
+            else:
+                await dist._process_p1(int(watts), [0, 0, 0, 0], now[0])
+                if now[0] > recording["sent"][1][0]:
+                    house[0].append(watts + d.power_metered(dist.meter_age))
+                    house[1].append(watts + d.power_metered())
+        return dist.meter_age, *(sum(abs(b - a) for a, b in zip(h, h[1:])) / (len(h) - 1) for h in house)
+
+    for name, measured in (("jumps_2150", 0.0), ("jumps_2329", 0.65), ("jumps_1100", 0.75), ("jumps", 1.0)):
+        age, with_age, without = asyncio.run(scenario(name))
+        assert measured <= age <= measured + 0.25, (name, age)
+        assert with_age < 16 and with_age < without, (name, with_age, without)
 
 
 def test_the_loop_reads_fast_until_the_setpoint_is_reached(monkeypatch) -> None:
@@ -1170,6 +1288,26 @@ def test_a_failed_reading_is_tried_again_after_two_seconds(monkeypatch) -> None:
         await asyncio.sleep(1.5)
         assert session.gets == reads
         assert await wait_for(lambda: d._silent == 0, timeout=1.0) and d.connection == ConnectionType.ZENSDK
+        d.unload()
+
+    asyncio.run(scenario())
+
+
+def test_a_stream_of_commands_does_not_hold_off_the_reading(monkeypatch) -> None:
+    # after a missed reading the next one is due 2 s later, also when a setpoint arrives every half second in between
+    async def scenario() -> None:
+        session = SlowSession({"properties": {"outputHomePower": 0}}, 5.0)
+        monkeypatch.setattr(zendure_module, "async_get_clientsession", lambda hass: session)
+        d = make_device()
+        d.ip, d.connection, d._msg_update = "1.2.3.4", ConnectionType.ZENSDK, time.time()
+        d.set_state(DeviceState.ACTIVE)
+        d.power(600, DistributionMode.SMART)
+        assert await wait_for(lambda: d._silent == 1, timeout=3.0)
+        session.delay, reads = 0.0, session.gets
+        for watts in range(500, 570, 10):
+            d.device_queue.put_nowait((Command.POWER, _limits(watts)))
+            await asyncio.sleep(0.5)
+        assert session.gets > reads and d._silent == 0
         d.unload()
 
     asyncio.run(scenario())

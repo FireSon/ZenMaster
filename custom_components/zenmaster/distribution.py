@@ -56,6 +56,10 @@ PHASE_MIN_EVENTS, PHASE_SURE_EVENTS = 5, 10  # clean events needed for a verdict
 PHASE_SURE, PHASE_OTHER = 0.9, 0.3  # the ratio a device must show on its own phase, and the most the other two may show
 PHASE_MARGIN_W = 230  # 1 A at 230 V: a phase at its limit is landed this far under it
 REPLAY_HOURS = 24  # the window the export button pulls from the recorder
+METER_AGES = np.arange(15) / 10  # s the meter value can be old when it arrives
+METER_AGE_MOVE_S = 15  # s after a new setpoint in which the age is measured: the device moves and the meter follows
+METER_AGE_KEEP = 0.99  # share of the counted jumps kept per measured meter value
+METER_AGE_LOG_S = 900  # s between two log lines of the measured age
 
 
 @dataclass
@@ -142,6 +146,10 @@ class Distribution(EntityDevice):
         self.p1_time = 0.0
         self.p1_latest: tuple[int, list[float], float] = (0, [0, 0, 0, 0], 0.0)  # the newest meter reading: total, per phase, time
         self.p1_waiting = False  # the other half of a consumed/produced pair is on its way
+        self.meter_age = 0.0  # s the meter value is old when it arrives, measured from the jumps of the devices
+        self.meter_demand = np.zeros(len(METER_AGES))  # the house demand at the last measured meter value, per candidate age
+        self.meter_jumps = np.zeros(len(METER_AGES))  # how much that demand jumped, per candidate age
+        self.meter_age_date = 0.0
         self.wear_date = 0.0
         self.order_date = 0.0
         self.setpoint_avg = 0.0
@@ -355,6 +363,17 @@ class Distribution(EntityDevice):
             self.wear_date = now + 86400
             self.hass.async_create_task(self.update_wear())
             self.hass.async_create_task(self.detect_phases())
+
+        # how old the meter value is: with the right age the house demand stays flat while a device moves to a new setpoint
+        fleet = [d for d in self.devices if d.state > DeviceState.EXTERNAL]
+        if fleet and now - max(d.power_since for d in fleet) < METER_AGE_MOVE_S:
+            demand = p1 + np.array([sum(d.power_metered(age) for d in fleet) for age in METER_AGES])
+            self.meter_jumps = self.meter_jumps * METER_AGE_KEEP + np.abs(demand - self.meter_demand)
+            self.meter_demand = demand
+            self.meter_age = float(METER_AGES[np.argmin(self.meter_jumps)])
+        if now >= self.meter_age_date:
+            self.meter_age_date = now + METER_AGE_LOG_S
+            EVENT.info("The meter value is %.1f s old on arrival", self.meter_age)
         power_actual = self.update_telemetry(p1)
 
         # rebuild the order every 10 minutes, and right away when a device joins or drops out
@@ -396,7 +415,7 @@ class Distribution(EntityDevice):
             if d.state <= DeviceState.EXTERNAL:
                 continue  # not ours: it sits in the meter reading like any other load
             # a passing device counts the DC solar that passes through as house baseline; the off-grid socket sits in the grid side only with smartMode 0, so only then it is added back with its sign (negative is a feed-in)
-            power = d.power_metered
+            power = d.power_metered(self.meter_age)
             power_actual += power - (min(power, d.solar) if d.passing else 0) + (0 if d.smart_mode else d.grid_off_power)
             kwh += d.kwh * (d.soc - d.soc_min) / 100
             self.sp[d.power_phase or Phase.all] += d.power_setpoint  # Phase.all is 0, so a device without a known phase lands on the three-phase slot as well

@@ -1083,7 +1083,7 @@ def test_minimize_consumption_takes_less_from_the_grid_than_minimize_cost() -> N
 def test_the_demand_counts_a_battery_as_the_meter_sees_it() -> None:
     # it reports 1200 W already, the meter still shows the 800 W from before: the demand stays 300 + 800, no jump of 400 W
     class AheadDevice(FakeDevice):
-        power_metered = 800
+        power_metered = lambda self, age=0.0: 800
 
     d = AheadDevice("a", 50.0)
     d.power_actual = 1200
