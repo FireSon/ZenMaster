@@ -291,7 +291,7 @@ class DistributionEntry(SolverEntry):
         # the quarter after the lowest price in the plan and the share of each pack to hold there
         if not self._lows or not (cap := sum(u.cap for u in self._units)):
             return 1, 0.0
-        buy, house = lp.price_buy.data[12:], (lp.l1 + lp.l2 + lp.l3)[:DAY]
+        buy, house = lp.price_buy.data[12:], next(sd.data for sd in lp._data if sd.id == "load")[12:12 + DAY]  # the house as the last plan had it, every consumer in it
         slot = int(np.argmin(buy[:h - 2]))
         low = float(buy[slot])
         # the past: the share of the last days' lows this one is under

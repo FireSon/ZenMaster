@@ -19,8 +19,8 @@ def _floor(lows: list[float], cap: float = 36.0, known: int = 600, later: dict[i
     for slot, price in (later or {}).items():
         buy[12 + slot] = price
     solar[12 + SLOT:12 + SLOT + 16] = sun
-    load = np.full(192, 0.5)
-    lp = SimpleNamespace(price_buy=SimpleNamespace(data=buy, known=(1000 + known) * 900), solar=SimpleNamespace(data=solar), l1=load, l2=0 * load, l3=0 * load, _last_slot=1000)
+    load = SimpleNamespace(id="load", data=np.full(12 + 2 * DAY, 0.5))
+    lp = SimpleNamespace(price_buy=SimpleNamespace(data=buy, known=(1000 + known) * 900), solar=SimpleNamespace(data=solar), _data=[load], _last_slot=1000)
     return DistributionEntry._floor(SimpleNamespace(_lows=lows, _units=[SimpleNamespace(cap=cap)]), lp, 192)
 
 
