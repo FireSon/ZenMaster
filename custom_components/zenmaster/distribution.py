@@ -150,6 +150,7 @@ class Distribution(EntityDevice):
         self.meter_demand = np.zeros(len(METER_AGES))  # the house demand at the last measured meter value, per candidate age
         self.meter_jumps = np.zeros(len(METER_AGES))  # how much that demand jumped, per candidate age
         self.meter_age_date = 0.0
+        self.meter_age_count = 0  # meter values the age was measured on since the last log line
         self.wear_date = 0.0
         self.order_date = 0.0
         self.setpoint_avg = 0.0
@@ -371,9 +372,14 @@ class Distribution(EntityDevice):
             self.meter_jumps = self.meter_jumps * METER_AGE_KEEP + np.abs(demand - self.meter_demand)
             self.meter_demand = demand
             self.meter_age = float(METER_AGES[np.argmin(self.meter_jumps)])
-        if now >= self.meter_age_date:
-            self.meter_age_date = now + METER_AGE_LOG_S
-            EVENT.info("The meter value is %.1f s old on arrival", self.meter_age)
+            self.meter_age_count += 1
+        # the measured age, only when it was measured since the last line; the lowest point of the curve through the best candidate and its neighbours
+        if now >= self.meter_age_date and self.meter_age_count:
+            best = int(np.clip(np.argmin(self.meter_jumps), 1, len(METER_AGES) - 2))
+            left, mid, right = self.meter_jumps[best - 1:best + 2]
+            fine = METER_AGES[best] + 0.05 * (left - right) / (left - 2 * mid + right) if left - 2 * mid + right > 0 else self.meter_age
+            EVENT.info("The meter value is %.2f s old on arrival, measured on %d values", fine, self.meter_age_count)
+            self.meter_age_date, self.meter_age_count = now + METER_AGE_LOG_S, 0
         power_actual = self.update_telemetry(p1)
 
         # rebuild the order every 10 minutes, and right away when a device joins or drops out
