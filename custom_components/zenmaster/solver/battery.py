@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from typing import Any
 
 import numpy as np
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.statistics import statistics_during_period
 
 from ..const import DistributionMode
 from ..device import DeviceState, DistributionDevice
@@ -25,6 +27,9 @@ DC_IN = 0.95  # of what a pack takes in from its own panels, this much comes bac
 WEAR_EUR = 0.03  # wear per kWh discharged, for a pack with the fleet's average wear
 CALIBRATE_EUR = 0.02  # discount per kWh in the pack at the end of the plan, for every day calibrate() counts
 TOP_EUR = 0.0001  # per quarter on the SoC above the tail level: next to nothing, it only puts the slow part of a charge last
+DAY = 96  # quarters in a day
+LOOKBACK = 5  # days of lows a new low is held against
+MARGIN_EUR = (0.0203, 0.0232, 0.0244)  # what the forecast is off on a day's low, 1 to 3 days ahead: EpexPredictor's mean error for NL, with VAT
 PROBE_KW = 0.04  # 0.01 kWh of make-believe sun in every quarter with daylight: whether the plan stores it or sells it says what real surplus should do
 
 
@@ -63,7 +68,7 @@ class BatteryUnit:
         lp.row_quarter({self.dc_in: 1.0, self.dc_out: 1.0}, hi=lambda t: self.solar[t], label=("own_solar", key, 4.0, "EUR/kWh"))
         lp.row_quarter({self.discharge: 1.0, self.dc_out: 1.0}, hi=lambda t: self.out_max, label=("inverter", key, 4.0, "EUR/kWh"))
 
-    def prerun(self, h: int, meters: dict[str, np.ndarray], wear_mean: float, terminal: float) -> None:
+    def prerun(self, h: int, meters: dict[str, np.ndarray], wear_mean: float, terminal: float, at: int = 1, share: float = 0.0) -> None:
         x = self.device
         self.cap = x.kwh * (x.soc_max - x.soc_min) / 100 if x.state > DeviceState.OFFLINE and x.allow_control else 0.0
         if self.gain != (gain := 0.25 / self.cap if self.cap else 0.0):
@@ -92,6 +97,8 @@ class BatteryUnit:
         start = max(0.0, x.kwh * (x.soc - x.soc_min) / 100 / self.cap)  # a reading under soc_min never forces a charge
         self.soc.lower[0] = self.soc.upper[0] = start
         self.soc.upper[1:h] = max(1.0, start)
+        # the floor at the low: never more than the pack can take in until then
+        self.soc.lower[at] = min(share, start + at * self.gain * self.ac_in * self.in_max)
         # the tail when the upper limit lies above its level: there the SoC rises on the slow part, which takes the learned kWh at the learned kW
         tail = x.tail if x.tail and x.tail.level < x.soc_max else None
         self.level = (tail.level - x.soc_min) / (x.soc_max - x.soc_min) if tail else max(1.0, start)
@@ -126,6 +133,8 @@ class DistributionEntry(SolverEntry):
         self.ac_in = AC_IN  # of what a pack takes in over AC, this much comes back out
         self.weight = 0.0  # EUR per kWh from the grid on top of its price in the plan: the grid weight while minimizing consumption
         self.costlog = CostLog()  # per quarter what the grid cost, without the battery and without the panels
+        self._lows: list[float] = []  # the lowest price of each of the last days, from the recorder
+        self._lows_day = ""  # the day they were read
 
         # the solver's entities on the fleet device: the master switch, the live price and the realised saving in money
         HaSwitch(distribution, "optimize", on_changed=self._set_optimize, restore=True, default=False)
@@ -243,6 +252,11 @@ class DistributionEntry(SolverEntry):
         if day != self._day:  # a new day starts today's realised part at zero
             self._day, self.savings_midnight = day, self.savings
         d.entity_update("cost_today", self.costlog.days.get(day, {}).get("cost", 0.0))
+        # the lows of the last days from the recorder's statistics of our own price sensor, once a day
+        if day != self._lows_day and (hass := getattr(lp, "hass", None)) is not None and (entity := getattr(d.entities.get("price_buy"), "entity_id", None)):
+            start = datetime.combine(now.date() - timedelta(days=LOOKBACK - 1), time(0), now.tzinfo)
+            stats = await get_instance(hass).async_add_executor_job(statistics_during_period, hass, start, now, {entity}, "day", None, {"min"})
+            self._lows_day, self._lows = day, [row["min"] for row in stats.get(entity, []) if row.get("min") is not None]
 
         # consumers book their own shift saving into the same total
         if pending := lp.globals.get("savings_pending"):
@@ -268,9 +282,30 @@ class DistributionEntry(SolverEntry):
         terminal = float(np.mean(lp.price_sell.data[12 + h : 12 + h + 16]))
         # the planned power of the consumer on each battery's off-grid socket, read when the LP is solved, after every consumer placed itself
         series = {sd.id: sd.data for sd in lp._data}
+        at, share = self._floor(lp, h)
         for u in self._units:
             u.load = series.get(f"{u.device.off_grid_consumer}_power", u.load)
-            u.prerun(h, meters, wear_mean, terminal)
+            u.prerun(h, meters, wear_mean, terminal, at, share)
+
+    def _floor(self, lp: LpSolver, h: int) -> tuple[int, float]:
+        # the quarter after the lowest price in the plan and the share of each pack to hold there
+        if not self._lows or not (cap := sum(u.cap for u in self._units)):
+            return 1, 0.0
+        buy, house = lp.price_buy.data[12:], (lp.l1 + lp.l2 + lp.l3)[:DAY]
+        slot = int(np.argmin(buy[:h - 2]))
+        low = float(buy[slot])
+        # the past: the share of the last days' lows this one is under
+        certainty = sum(low < p for p in self._lows) / len(self._lows)
+        # the future: each day the full fleet carries the house; a real price must not be lower, a forecast not by more than its margin
+        need = float(np.clip(house - lp.solar.data[12:12 + DAY], 0, None).sum()) * 0.25
+        known = int((lp.price_buy.known or 0) // 900) - lp._last_slot  # the quarter where the real prices end
+        for day in range(1, 1 + int(min(len(MARGIN_EUR), cap / need if need else len(MARGIN_EUR)))):
+            start = slot + day * DAY - DAY // 2
+            later = float(buy[start:start + DAY].min())
+            certainty = min(certainty, float(later >= low) if start + DAY <= known else float(np.clip(1 + (later - low) / MARGIN_EUR[day - 1], 0, 1)))
+        # full minus the sun the house leaves over in the day after the low, times the certainty
+        sun = float(np.clip(lp.solar.data[12 + slot:12 + slot + DAY] - np.roll(house, -slot), 0, None).sum()) * 0.25
+        return slot + 1, certainty * max(0.0, 1 - sun / cap)
 
     async def _set_optimize(self, _entity: HaSwitch, on: bool) -> None:
         # master switch: ON -> the mode select follows the solver plan each solve; OFF -> back to off (manual/HA)

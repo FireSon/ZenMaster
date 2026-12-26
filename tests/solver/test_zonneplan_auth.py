@@ -159,6 +159,7 @@ def test_saving_the_card_never_asks_for_a_code():
         last_fetch = None
         known_until = 0
         publish = time(13, 0)
+        lows: list[float] = []
 
         async def request_otp(self, dp):
             raise AssertionError("opslaan mag nooit een code aanvragen")
@@ -180,6 +181,7 @@ def test_the_button_asks_and_the_next_save_exchanges():
         last_fetch = None
         known_until = 0
         publish = time(13, 0)
+        lows: list[float] = []
 
         async def request_otp(self, dp):
             steps.append("request")
@@ -227,6 +229,7 @@ def test_a_refused_code_keeps_the_field_open():
         last_fetch = None
         known_until = 0
         publish = time(13, 0)
+        lows: list[float] = []
 
         async def submit_otp(self, dp, otp):
             raise ProviderError("Zonneplan: code rejected (HTTP 400)")
@@ -333,6 +336,7 @@ def test_the_token_is_written_to_the_store():
         last_fetch = None
         known_until = 0
         publish = time(13, 0)
+        lows: list[float] = []
 
         async def request_otp(self, dp):
             raise AssertionError("met een code hoort hij niet opnieuw te vragen")
@@ -354,7 +358,7 @@ def test_the_token_is_written_to_the_store():
     dp.save_params = save_params
     dp.auth_uuid, dp.code_verifier, dp.needcode = "S1", "V", True
     asyncio.run(dp.authorise(None, " 123456 "))
-    assert written == [{"token": {"access_token": "AT", "refresh_token": "RT"}, "auth_session": "", "code_verifier": ""}]
+    assert written == [{"token": {"access_token": "AT", "refresh_token": "RT"}, "auth_session": "", "code_verifier": "", "outlook": {}}]
 
 
 def test_restore_reads_the_token_back():
