@@ -21,6 +21,7 @@ from ..const import DOMAIN, PANEL_TITLE
 _LOGGER = logging.getLogger(__name__)
 _EPEX_URL = "https://epexpredictor.batzill.com/prices_short"  # EpexPredictor (b3nn0): indicative 7-day curve
 _HTTP_TIMEOUT = ClientTimeout(total=15)
+OUTLOOK_DAYS = 60  # fetch days the outlook is kept
 
 
 def _offpeak_spans(text: str) -> list[tuple[int, int]] | None:
@@ -121,6 +122,7 @@ class DynamicPrice(SolverEntry):
         self.lat = 0.0  # location for the shape model, taken from the solver blackboard
         self.lon = 0.0
         self.hass = None  # set by the coordinator; needed for the background task
+        self.outlook: dict[str, list[float]] = {}  # per fetch day: where the real prices end, then the lowest bare price of each day from tomorrow on
 
     def entry_config(self, lp):
         self.price_buy = lp.price_buy = lp.data("price_buy", "euro", 7, source=self.provider)
@@ -188,7 +190,7 @@ class DynamicPrice(SolverEntry):
         return True
 
     async def _store(self, hass) -> None:
-        await self.save_params(hass, {"token": self.token, "auth_session": self.auth_uuid, "code_verifier": self.code_verifier})
+        await self.save_params(hass, {"token": self.token, "auth_session": self.auth_uuid, "code_verifier": self.code_verifier, "outlook": self.outlook})
 
     async def restore(self, hass) -> None:
         # token and open attempt both come back, so a restart between the two saves is harmless
@@ -196,6 +198,7 @@ class DynamicPrice(SolverEntry):
         self.token = data.get("token") or {}
         self.auth_uuid = data.get("auth_session") or ""
         self.code_verifier = data.get("code_verifier") or ""
+        self.outlook = data.get("outlook") or {}
         self.needcode = False  # a restart drops the attempt: press the button again
 
     async def _refresh(self, now: datetime, resolve=None) -> None:
@@ -213,6 +216,10 @@ class DynamicPrice(SolverEntry):
         if resolve:
             resolve()  # new prices: trigger a fresh solve, which applies saldering in entry_prerun
         self._provider.last_fetch = now
+        # the day lows per fetch day, to hold the forecast against the real prices later
+        if lows := self._provider.lows:
+            self.outlook = dict(list(self.outlook.items())[1 - OUTLOOK_DAYS:]) | {now.date().isoformat(): [self._provider.known_until, *lows]}
+            await self._store(self.hass)
 
 
 class Provider:
@@ -230,6 +237,7 @@ class Provider:
         self.last_fetch = None  # actual datetime of the last completed refresh
         self.known_until = 0  # epoch where the real prices end; 0 = none are real, the whole curve is indicative (NextEnergy)
         self.publish = time(13, 0)  # market publish time of the day-ahead prices
+        self.lows: list[float] = []  # the lowest bare price of each local day in the curve, from tomorrow on; empty without a curve
 
     def init(self, dynamic_price: DynamicPrice):
         pass
@@ -309,6 +317,9 @@ class Provider:
             if val is not None and 0 <= idx < size:
                 buy[idx] = sell[idx] = val
         self.curve = buy.copy()  # the bare curve: the real market price where it is known, the forecast after it
+        # the lowest bare price of each local day in the curve, from tomorrow on
+        first = (int(datetime.combine(now.date() + timedelta(days=1), time(0), now.tzinfo).timestamp()) - base) // 900
+        self.lows = [round(float(self.curve[i:i + 96].min()), 4) for i in range(first, size - 95, 96)]
 
         # a time-of-use grid fee (FR TURPE): off-peak in the address's hours, else peak, winter or summer by month; zero elsewhere
         self.tou = np.zeros(size)

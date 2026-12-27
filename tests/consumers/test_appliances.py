@@ -251,7 +251,7 @@ def test_from_five_the_evening_rule_takes_over() -> None:
 
 
 def test_a_deadline_that_cannot_be_met_starts_now() -> None:
-    assert _latest("16:45", slots=6) == 6  # one quarter left to 17:00, so the cycle is placed straight away
+    assert _latest("15:45", slots=6) == 6  # five quarters left to 17:00, so the cycle is placed straight away
 
 
 def test_the_arming_survives_a_restart() -> None:
@@ -580,10 +580,10 @@ def test_past_its_deadline_without_power_the_cycle_is_let_go() -> None:
 
 
 def test_a_cycle_armed_just_before_its_deadline_gets_its_own_length() -> None:
-    # armed at 16:59, due at 17:00: it starts at once and has the six quarters of its cycle to show power
-    d, latest = _later("16:59", "17:05")
+    # armed at 15:59, due at 17:00: it starts at once and has the six quarters of its cycle to show power
+    d, latest = _later("15:59", "16:05")
     assert d.armed is True and latest == 6
-    d, latest = _later("16:59", "18:30")
+    d, latest = _later("15:59", "18:30")
     assert d.armed is False and d.status.name == "aborted"
 
 

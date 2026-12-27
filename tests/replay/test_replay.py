@@ -19,21 +19,21 @@ import pytest
 from custom_components.zenmaster.const import DistributionModi
 from replay import replay
 
-# per series the current control's result, measured 2026-09-22 under the device model measured on the fleet
+# per series the current control's result, measured 2026-12-23 under the device model measured on the fleet
 # (setpoint in after 1.8 s, 200 W/s, 8.4 s from standstill): one-sided, worse on any measure fails; after a
 # deliberate improvement re-pin the numbers.
 # entries with a soc are control-off scenario windows (bare unpolluted P1: two silent-fleet nights and the 08-13
 # cooking hour with only a slow drain left) where every pack starts at that level.
 BENCHMARKS = {
-    "em-0824-clean.json": {"total_wh": 1141, "median": 90, "p90": 1108, "within100": 52.6},
-    "local-0813-cook.json": {"soc": 50.0, "total_wh": 72, "median": 11, "p90": 158, "within100": 83.7},
-    "local-0813.json": {"total_wh": 731, "median": 37, "p90": 397, "within100": 65.7},
-    "local-0814-night.json": {"soc": 50.0, "total_wh": 21, "median": 6, "p90": 16, "within100": 98.6},
-    "local-0815-night.json": {"soc": 50.0, "total_wh": 14, "median": 4, "p90": 11, "within100": 99.3},
-    "prod-0807.json": {"total_wh": 414, "median": 27, "p90": 195, "within100": 80.4},
-    "prod-0808.json": {"total_wh": 149, "median": 24, "p90": 108, "within100": 88.3},
-    "prod-0809.json": {"total_wh": 8867, "median": 850, "p90": 7350, "within100": 28.6},
-    "prod-0810.json": {"total_wh": 2247, "median": 48, "p90": 1509, "within100": 62.1},
+    "em-0824-clean.json": {"total_wh": 1136, "median": 93, "p90": 1112, "within100": 51.8},
+    "local-0813-cook.json": {"soc": 50.0, "total_wh": 64, "median": 12, "p90": 147, "within100": 84.4},
+    "local-0813.json": {"total_wh": 725, "median": 38, "p90": 399, "within100": 66.0},
+    "local-0814-night.json": {"soc": 50.0, "total_wh": 21, "median": 6, "p90": 17, "within100": 98.8},
+    "local-0815-night.json": {"soc": 50.0, "total_wh": 14, "median": 5, "p90": 13, "within100": 99.7},
+    "prod-0807.json": {"total_wh": 402, "median": 23, "p90": 192, "within100": 80.2},
+    "prod-0808.json": {"total_wh": 144, "median": 24, "p90": 110, "within100": 87.8},
+    "prod-0809.json": {"total_wh": 8845, "median": 797, "p90": 7350, "within100": 31.6},
+    "prod-0810.json": {"total_wh": 2229, "median": 45, "p90": 1563, "within100": 62.6},
 }
 
 

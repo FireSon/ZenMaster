@@ -143,6 +143,10 @@ class DistributionDevice(EntityDevice):
         if self.on_phase is not None:
             self.on_phase()
 
+    def power_metered(self, age: float = 0.0) -> int:
+        """Vendor contract: what the meter shows of this device in a value that is `age` s old; power_actual unless the device reports ahead of the meter."""
+        return self.power_actual
+
     def power(self, watts: int, mode: DistributionMode) -> int:
         """Vendor contract: the device decides what it does with the request in this fleet mode; the return is the current power_actual."""
         return self.power_actual

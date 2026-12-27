@@ -548,6 +548,23 @@ def test_expected_saving_of_a_cycle_is_the_price_difference() -> None:
     assert _postrun(dist, [4.0] * 4 + [0.0] * 4, [0.0] * 4 + [4.0] * 4, [0.05] * 4 + [0.45] * 4) == pytest.approx(1.60)
 
 
+def test_the_stock_is_what_the_packs_hold_and_the_price_what_went_in() -> None:
+    # the night of 27-12: 30.56 kWh paid 4.2445 euro, the packs hold 28.2 kWh, so a kWh in them cost 15.05 cent
+    walk = make_distribution([]).solver_entry._walk
+    stock, basis, _ = walk(0.0, 0.0, 30.56, 0.0, 30.56, 0.0, 4.2445 / 30.56, 0.03, 28.2)
+    assert (stock, basis) == pytest.approx((28.2, 4.2445 / 28.2))
+    # a discharge and a quarter at rest leave the price, the stock follows the packs
+    stock, basis, _ = walk(stock, basis, 0.0, 1.9, 0.0, 0.0, 0.30, 0.19, 26.2)
+    assert (stock, basis) == pytest.approx((26.2, 4.2445 / 28.2))
+    stock, basis, _ = walk(stock, basis, 0.0, 0.0, 0.0, 0.0, 0.30, 0.19, 26.1)
+    assert (stock, basis) == pytest.approx((26.1, 4.2445 / 28.2))
+    # a charge mixes its price in: 26.1 kWh at 15.05 cent and 2 kWh of sun at 11 cent, of which 1.8 kWh arrives
+    stock, basis, _ = walk(stock, basis, 2.0, 0.0, 0.0, 0.0, 0.25, 0.11, 27.9)
+    assert (stock, basis) == pytest.approx((27.9, (26.1 * 4.2445 / 28.2 + 2.0 * 0.11) / 27.9))
+    # the plan's own projection has no measurement: the stock counts on
+    assert walk(4.0, 0.10, 2.0, 0.0, 2.0, 0.0, 0.25, 0.11)[0] == pytest.approx(6.0)
+
+
 def test_a_phase_over_its_limit_is_held_under_it_by_its_own_devices() -> None:
     # 18-09: four empty packs on L1 charge along with the rest of the fleet while the house already draws 2000 W on L1.
     # The guard has to cut the L1 charging to what the phase leaves under 17 kW / 3 and keep it there; the packs are
@@ -1039,6 +1056,62 @@ async def test_the_cost_log_books_one_quarter_and_leaves_a_gap_missing() -> None
     assert dist.entities["cost_today"].state == pytest.approx(0.3)
 
 
+async def test_a_kassa_that_holds_more_than_the_fleet_can_starts_again() -> None:
+    # production on 27-12: 460.8 kWh at 30.2 cent in a fleet of 36.7 kWh that holds 32; the first run after a restart starts again at the cost log's price
+    dist = make_distribution([])
+    lp = LpSolver(lambda *args, **kwargs: None)
+    lp.init([dist.solver_entry])
+    lp.cost, lp.lower, lp.upper = (np.zeros(len(lp._columns) * lp.horizon) for _ in range(3))
+    for column in lp._columns:
+        column.init(lp)
+    lp.price_buy, lp.price_sell = SimpleNamespace(data=np.full(220, 0.30)), SimpleNamespace(data=np.full(220, 0.10))
+    lp.globals["price_valid"], lp.hass, lp.settle = True, None, 11
+    now = datetime(2026, 12, 27, 14, 15, tzinfo=timezone.utc)
+    lp._last_slot = int(now.timestamp()) // 900
+    for key in ("charge_power", "discharge_power", "grid_import", "grid_export", "house_solar"):
+        dist.entities[f"{key}_aggr"]._attr_native_value = 0.0
+    dist.entities["capacity_kwh"]._attr_native_value, dist.entities["available_kwh"]._attr_native_value = 36.7, 32.0
+    entry = dist.solver_entry
+    entry.stock, entry.basis, entry.costlog.pools = 460.8, 0.302, [8.0, 24.0, 0.88, 3.408]
+    await entry.entry_prerun(lp, now)
+    assert (entry.stock, entry.basis) == pytest.approx((32.0, 0.134))
+    # the next quarter 1 kWh from the grid at 30 cent, of which 0.9 kWh arrives: the loss is in the price
+    dist.entities["charge_power_aggr"]._attr_native_value = dist.entities["grid_import_aggr"]._attr_native_value = 1.0
+    dist.entities["available_kwh"]._attr_native_value = 32.9
+    await entry.entry_prerun(lp, now)
+    assert (entry.stock, entry.basis) == pytest.approx((32.9, (32.0 * 0.134 + 0.30) / 32.9))
+
+
+async def test_a_packs_own_panels_enter_the_kassa_at_the_sell_price() -> None:
+    # 10 kWh at 20 cent; the pack's own panels bring 0.5 kWh in a quarter without a discharge: a charge of solar at the sell price of 10 cent
+    pack = FakeDevice("pack", 50.0, power=2400, kwh=20.0)
+    pack.entities["solar_aggr"] = SimpleNamespace(state=0.0)
+    dist = make_distribution([pack])
+    lp = LpSolver(lambda *args, **kwargs: None)
+    lp.init([dist.solver_entry])
+    lp.cost, lp.lower, lp.upper = (np.zeros(len(lp._columns) * lp.horizon) for _ in range(3))
+    for column in lp._columns:
+        column.init(lp)
+    lp.price_buy, lp.price_sell = SimpleNamespace(data=np.full(220, 0.30)), SimpleNamespace(data=np.full(220, 0.10))
+    lp.globals["price_valid"], lp.hass, lp.settle = True, None, 11
+    now = datetime(2026, 12, 27, 14, 15, tzinfo=timezone.utc)
+    lp._last_slot = int(now.timestamp()) // 900
+    for key in ("charge_power", "discharge_power", "grid_import", "grid_export", "house_solar"):
+        dist.entities[f"{key}_aggr"]._attr_native_value = 0.0
+    dist.entities["available_kwh"]._attr_native_value = 10.0
+    entry = dist.solver_entry
+    entry.stock, entry.basis = 10.0, 0.20
+    await entry.entry_prerun(lp, now)
+    pack.entities["solar_aggr"].state, dist.entities["available_kwh"]._attr_native_value = 0.5, 10.45
+    await entry.entry_prerun(lp, now)
+    assert (entry.stock, entry.basis) == pytest.approx((10.45, (10.0 * 0.20 + 0.5 * 0.10) / 10.45))
+    # the next quarter the panels bring 0.5 kWh while the pack delivers 0.8 kWh: they feed its inverter, nothing goes in and the price stays
+    price = entry.basis
+    pack.entities["solar_aggr"].state, dist.entities["discharge_power_aggr"]._attr_native_value, dist.entities["available_kwh"]._attr_native_value = 1.0, 0.8, 10.15
+    await entry.entry_prerun(lp, now)
+    assert (entry.stock, entry.basis) == pytest.approx((10.15, price))
+
+
 def test_the_plan_at_midnight_is_kept_for_that_day() -> None:
     # 2 kW of sun all day; the plan buys and charges 1 kW for an hour at 30 cent
     dist = make_distribution([])
@@ -1078,3 +1151,72 @@ def test_minimize_consumption_takes_less_from_the_grid_than_minimize_cost() -> N
         plans[strategy] = (grid.sum() * 0.25, float((grid * buy).sum() * 0.25))
     assert plans["consumption"][0] < plans["cost"][0] - 0.5, plans
     assert plans["consumption"][1] > plans["cost"][1], plans
+
+
+def test_the_demand_counts_a_battery_as_the_meter_sees_it() -> None:
+    # it reports 1200 W already, the meter still shows the 800 W from before: the demand stays 300 + 800, no jump of 400 W
+    class AheadDevice(FakeDevice):
+        power_metered = lambda self, age=0.0: 800
+
+    d = AheadDevice("a", 50.0)
+    d.power_actual = 1200
+    dist = make_distribution([d])
+    asyncio.run(dist._process_p1(300, [0, 0, 0, 0], 1000.0))
+    assert dist.setpoint == 1100
+
+
+def test_consumed_and_produced_of_one_message_give_one_calculation() -> None:
+    # the grid turns from 300 W import to 200 W export: consumed reports first, produced right after it, and only both together count
+    async def scenario() -> None:
+        dist = make_distribution([FakeDevice("a", 50.0)])
+        dist.p1_entities = [[("sensor.consumed", 1.0), ("sensor.produced", -1.0)], [], [], []]
+        seen = []
+        telemetry = dist.update_telemetry
+        dist.update_telemetry = lambda p1: seen.append((p1, dist.power[1])) or telemetry(p1)
+        await asyncio.gather(*(dist._process_p1(p1, [0, p1, 0, 0], 1000.0) for p1 in (0, -200)))
+        await dist._process_p1(50, [0, 50, 0, 0], 1001.0)
+        assert seen == [(-200, -200), (50, 50)]
+
+    asyncio.run(scenario())
+
+
+class DeltaDevice(FakeDevice):
+    # sends no change under 20 W, and nothing while it is busy: the setpoint stays as it was
+    DEADBAND_W = 20
+    busy = False
+
+    def power(self, watts: int, mode: DistributionMode) -> int:
+        return self.power_actual if self.busy or abs(watts - self.power_setpoint) < self.DEADBAND_W else super().power(watts, mode)
+
+
+def test_a_change_too_small_to_send_goes_to_the_next_device() -> None:
+    # four devices at 300 W and 60 W more demand: 15 W each is under every delta, together it is not: the first one keeps 300 W, its 15 W go to the others
+    devices = [DeltaDevice(f"d{i}", 50.0) for i in range(4)]
+    dist = make_distribution(devices)
+    for d in devices:
+        d.power_setpoint = d.power_actual = 300
+    dist.distribute_power(1260, devices)
+    assert [d.power_setpoint for d in devices] == [300, 320, 320, 320]
+    # one that is busy with its last command leaves nothing: the others keep to their own share
+    devices[0].busy = True
+    dist.distribute_power(2400, devices)
+    assert [d.power_setpoint for d in devices] == [300, 600, 600, 600]
+    devices[0].busy = False
+    # charging counts the same way
+    for d in devices:
+        d.power_setpoint = d.power_actual = -300
+    dist.distribute_power(-1260, devices)
+    assert sorted(d.power_setpoint for d in devices) == [-320, -320, -320, -300]
+
+
+def test_the_bypassed_solar_in_a_setpoint_leaves_the_demand_alone() -> None:
+    # the first one passes 400 W of solar and is asked for that on top: only its own share comes off, the second one gets the rest
+    class Passing(FakeDevice):
+        def power(self, watts: int, mode: DistributionMode) -> int:
+            return super().power(watts + self.solar if watts > 0 else watts, mode)
+
+    passing, other = Passing("a", 90.0), FakeDevice("b", 90.0)
+    passing.bypass, passing.soc_limit, passing.solar = True, 1, 400
+    passing.power_actual, other.power_actual = 900, 500
+    make_distribution([passing, other]).distribute_power(1000, [passing, other])
+    assert passing.power_setpoint == 900 and other.power_setpoint == 500

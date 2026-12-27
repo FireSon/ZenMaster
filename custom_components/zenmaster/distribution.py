@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -34,6 +35,7 @@ from .switch import HaSwitch
 _LOGGER = logging.getLogger(__name__)
 
 RANGE_MIN = 50  # minimal watts
+PAIR_S = 0.03  # s in which consumed and produced of one meter message both arrive
 MIN_DISCHARGE = 7.5  # % of a device's rated discharge power: the least it runs at, under it the efficiency drops
 MIN_CHARGE = 8  # % of its rated charge power, the same for charging
 RUN_MIN_S = 150  # s a started device runs at least before the stop rule may stop it
@@ -54,6 +56,10 @@ PHASE_MIN_EVENTS, PHASE_SURE_EVENTS = 5, 10  # clean events needed for a verdict
 PHASE_SURE, PHASE_OTHER = 0.9, 0.3  # the ratio a device must show on its own phase, and the most the other two may show
 PHASE_MARGIN_W = 230  # 1 A at 230 V: a phase at its limit is landed this far under it
 REPLAY_HOURS = 24  # the window the export button pulls from the recorder
+METER_AGES = np.arange(15) / 10  # s the meter value can be old when it arrives
+METER_AGE_MOVE_S = 15  # s after a new setpoint in which the age is measured: the device moves and the meter follows
+METER_AGE_KEEP = 0.99  # share of the counted jumps kept per measured meter value
+METER_AGE_LOG_S = 900  # s between two log lines of the measured age
 
 
 @dataclass
@@ -138,6 +144,13 @@ class Distribution(EntityDevice):
         self.charging = False
         self.reverse_delta = 0.0  # 0 = no reversal running, otherwise watt-seconds left until the flip
         self.p1_time = 0.0
+        self.p1_latest: tuple[int, list[float], float] = (0, [0, 0, 0, 0], 0.0)  # the newest meter reading: total, per phase, time
+        self.p1_waiting = False  # the other half of a consumed/produced pair is on its way
+        self.meter_age = 0.0  # s the meter value is old when it arrives, measured from the jumps of the devices
+        self.meter_demand = np.zeros(len(METER_AGES))  # the house demand at the last measured meter value, per candidate age
+        self.meter_jumps = np.zeros(len(METER_AGES))  # how much that demand jumped, per candidate age
+        self.meter_age_date = 0.0
+        self.meter_age_count = 0  # meter values the age was measured on since the last log line
         self.wear_date = 0.0
         self.order_date = 0.0
         self.setpoint_avg = 0.0
@@ -164,7 +177,7 @@ class Distribution(EntityDevice):
         # Battery fleet aggregate (sum / capacity-weighted over all units)
         HaSensor(self, "soc", uom="%", device_class="battery", state_class="measurement", precision=1)
         HaSensor(self, "capacity_kwh", uom="kWh", device_class="energy_storage", state_class="measurement", precision=1)
-        HaSensor(self, "available_kwh", uom="kWh", device_class="energy_storage", state_class="measurement", precision=1)
+        HaSensor(self, "available_kwh", uom="kWh", device_class="energy_storage", state_class="measurement", precision=2)
         HaSensor(self, "charge_power", uom="W", device_class="power", state_class="measurement", aggr=True)
         HaSensor(self, "discharge_power", uom="W", device_class="power", state_class="measurement", aggr=True)
 
@@ -335,7 +348,15 @@ class Distribution(EntityDevice):
                     d.power(0, self.mode)
 
     async def _process_p1(self, p1: int, power: list[float], now: float) -> None:
-        now = now or time.time()
+        # consumed and produced report one after the other: one calculation, on the newest of both
+        self.p1_latest = p1, power, now or time.time()
+        if len(self.p1_entities[Phase.all]) > 1:
+            if self.p1_waiting:
+                return
+            self.p1_waiting = True
+            await asyncio.sleep(PAIR_S)
+            self.p1_waiting = False
+        p1, power, now = self.p1_latest
         self.power = power  # what the meter shows per phase, slot 0 is the three-phase slot and stays 0
 
         # once a day: the 7-day wear/RTE figures, and every device's phase from its jumps in the recorder
@@ -343,6 +364,22 @@ class Distribution(EntityDevice):
             self.wear_date = now + 86400
             self.hass.async_create_task(self.update_wear())
             self.hass.async_create_task(self.detect_phases())
+
+        # how old the meter value is: with the right age the house demand stays flat while a device moves to a new setpoint
+        fleet = [d for d in self.devices if d.state > DeviceState.EXTERNAL]
+        if fleet and now - max(d.power_since for d in fleet) < METER_AGE_MOVE_S:
+            demand = p1 + np.array([sum(d.power_metered(age) for d in fleet) for age in METER_AGES])
+            self.meter_jumps = self.meter_jumps * METER_AGE_KEEP + np.abs(demand - self.meter_demand)
+            self.meter_demand = demand
+            self.meter_age = float(METER_AGES[np.argmin(self.meter_jumps)])
+            self.meter_age_count += 1
+        # the measured age, only when it was measured since the last line; the lowest point of the curve through the best candidate and its neighbours
+        if now >= self.meter_age_date and self.meter_age_count:
+            best = int(np.clip(np.argmin(self.meter_jumps), 1, len(METER_AGES) - 2))
+            left, mid, right = self.meter_jumps[best - 1:best + 2]
+            fine = METER_AGES[best] + 0.05 * (left - right) / (left - 2 * mid + right) if left - 2 * mid + right > 0 else self.meter_age
+            EVENT.info("The meter value is %.2f s old on arrival, measured on %d values", fine, self.meter_age_count)
+            self.meter_age_date, self.meter_age_count = now + METER_AGE_LOG_S, 0
         power_actual = self.update_telemetry(p1)
 
         # rebuild the order every 10 minutes, and right away when a device joins or drops out
@@ -384,10 +421,11 @@ class Distribution(EntityDevice):
             if d.state <= DeviceState.EXTERNAL:
                 continue  # not ours: it sits in the meter reading like any other load
             # a passing device counts the DC solar that passes through as house baseline; the off-grid socket sits in the grid side only with smartMode 0, so only then it is added back with its sign (negative is a feed-in)
-            power_actual += d.power_actual - (min(d.power_actual, d.solar) if d.passing else 0) + (0 if d.smart_mode else d.grid_off_power)
+            power = d.power_metered(self.meter_age)
+            power_actual += power - (min(power, d.solar) if d.passing else 0) + (0 if d.smart_mode else d.grid_off_power)
             kwh += d.kwh * (d.soc - d.soc_min) / 100
             self.sp[d.power_phase or Phase.all] += d.power_setpoint  # Phase.all is 0, so a device without a known phase lands on the three-phase slot as well
-            self.actual[d.power_phase or Phase.all] += d.power_actual
+            self.actual[d.power_phase or Phase.all] += power
             self.available[d.power_phase or Phase.all] += d.power_profile[False].available_power(d)
 
         # live display sensors from current telemetry (every P1 tick, regardless of mode)
@@ -564,7 +602,9 @@ class Distribution(EntityDevice):
                 if self.pwr_low > p_max * (STOP_CHARGE if charging else STOP_DISCHARGE) and self.p1_time - self.run_since.get(d, 0.0) >= RUN_MIN_S:
                     share = 0
             d.power(sign * share, self.mode)
-            demand -= share
+            # a change too small to send goes to the next device; the solar a device passes is no part of the demand
+            done = sign * (max(0, d.power_setpoint - d.solar) if d.passing else d.power_setpoint)
+            demand = max(0, demand - (done if abs(done - share) < d.DEADBAND_W else share))
 
         # start standing devices at their own minimum until the excess is covered, not when the excess stays under the next one's minimum: in the plan's order while optimize follows it,
         # otherwise the emptiest first when charging and the fullest first when discharging

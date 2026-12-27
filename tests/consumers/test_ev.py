@@ -191,6 +191,14 @@ def test_ready_by_reaches_its_own_target_whatever_the_price() -> None:
     assert plan.sum() * 0.25 == pytest.approx(5.5)
 
 
+def test_an_unreadable_departure_time_plans_to_eight_in_the_morning() -> None:
+    lp = _lp()
+    ev = _ev(lp, ChargeMode.price)
+    ev.departure_time = "unknown"
+    asyncio.run(ev.entry_prerun(lp, _NOW))
+    assert np.flatnonzero(ev.choice.upper[:]).tolist() == list(range(32))  # midnight to 08:00
+
+
 def test_price_charges_only_under_the_price_limit() -> None:
     house = _House()
     house.buy[8:12] = 0.15  # the only quarters under the limit of 0.35

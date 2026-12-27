@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import time
+from collections import deque
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -44,7 +45,18 @@ HTTP_TIMEOUT = ClientTimeout(total=1)
 OFFLINE_TIMEOUT = 2400.0  # some devices report in bursts with more than a minute of silence in between
 STREAM_TIMEOUT = 180.0  # zenSDK is polled every 2 s and BLE pushes continuously: this long without a report is a lost device, not a burst
 OFFLINE_POLLS = 5  # failed zenSDK rounds in a row before the device counts as offline
-RETRY_S = 30  # s between two of those rounds, so the device gets time to recover
+POLL_S = 2  # s between two zenSDK readings, also after a failed one
+POLL_FAST_S = 0.25  # s between two while the power moves to a new setpoint; the first one after a command is skipped, no battery moves that soon
+POLL_FAST_MAX_S = 15  # s: a battery that passes its solar on may never reach the setpoint
+METER_S = 1.0  # s of battery power one meter message covers: the second before it arrives
+LINE_STEP_S = 0.1  # s between two points of the calculated power
+LINE_KEEP_S = 3.0  # s of calculated power that is kept, and the longest gap that is filled in
+RAMP_W_S = 240.0  # W/s a battery moves to a new setpoint until it has measured its own (SF2400, 24-12-2026)
+RAMP_WAIT_S = 1.35  # s between sending a setpoint and the first movement, until measured
+RAMP_LIMITS = ((30.0, 2000.0), (0.3, 4.0))  # what a measured rate (W/s) and wait (s) are kept within
+RAMP_LEARN = 0.2  # share of a new measurement in the learned rate and wait
+RAMP_JUMP_W = 100  # W: a jump from rest of at least this size is measured
+RAMP_MOVED_W = 15  # W away from where it started: the device has begun to move
 CALIBRATE_DAYS = 30  # days without 100 % from which the device is charged on to 100 % above CALIBRATE_SOC
 CALIBRATE_FROM = 23  # days without 100 % after which it counts: 1 on day 24, up to 7 from day CALIBRATE_DAYS on
 CALIBRATE_SOC = 80  # % above which a device on its last day leaves the fleet and charges on to 100 %
@@ -66,6 +78,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
     """Zendure battery device with MQTT/HTTP/BLE communication."""
 
     HEMS = False  # steered over hemsEP: the hems flag is then raised and left up
+    DEADBAND_W = 20  # W: a smaller change is not sent, the fleet gives it to the next device
     POWER_MAX_TIME = 5  # s a command has to show in the measured power: ZenSDK reports it after ~3.1 s (#1844), the broker after 1.1 to 2.4 s
 
     CONFIG = [
@@ -95,6 +108,11 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.entities["charge_max_power"].update_value(self.charge_max_power)
         self._msg_update = 0.0
         self._silent = 0  # zenSDK rounds without an answer in a row
+        self._sent: deque[tuple[float, int]] = deque(maxlen=8)  # the setpoints sent over zenSDK the device still has to follow: time, watts
+        self._line: deque[tuple[float, float]] = deque([(0.0, 0.0)], maxlen=int(LINE_KEEP_S / LINE_STEP_S) + 8)  # the calculated power: time, watts
+        self._jump: tuple[float, int, int, float, int] | None = None  # a jump from rest being measured: sent, from, to, first movement seen at, watts then
+        self.ramp = [RAMP_W_S, RAMP_W_S]  # W/s the device moves, down and up
+        self.ramp_wait = [RAMP_WAIT_S, RAMP_WAIT_S]  # s before it moves, down and up
         self._own_broker_set = False  # a zenSDK 3 device reachable over HTTP is moved to the own broker once per run
         self.mqtt: mqtt.Client | None = None
         self.batteries: dict[str, ZendureBattery] = {}
@@ -297,8 +315,11 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         if self.passing and watts > 0 and mode not in (DistributionMode.INDIVIDUAL, DistributionMode.MANUAL):
             watts = min(self.power_profile[0].power, watts + self.solar)
 
-        # the device is busy with its last command until its measured power follows, on every connection; POWER_MAX_TIME at most
-        if not self.power_reached(time.time()) and time.time() - self.power_since < self.POWER_MAX_TIME:
+        # where the meter steers, a change goes out at once over zenSDK; otherwise the device first gets POWER_MAX_TIME to follow its last command
+        now = time.time()
+        direct = self.connection == ConnectionType.ZENSDK and not self._silent and mode not in (DistributionMode.OFF, DistributionMode.INDIVIDUAL)
+        changed = direct and abs(watts - self.power_setpoint) >= self.DEADBAND_W
+        if not changed and not self.power_reached(now) and now - self.power_since < self.POWER_MAX_TIME:
             return self.power_actual
 
         if not self.new_setpoint(watts):
@@ -310,6 +331,10 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                 self.reading = True
                 self.read_timer = self.hass.loop.call_later(1, self.mqtt_read)
         elif self.connection != ConnectionType.OFFLINE:
+            # over zenSDK the calculated power follows every setpoint sent, and a jump from rest is a measurement of the device itself
+            if self.connection == ConnectionType.ZENSDK:
+                self._jump = (now, self.power_actual, watts, 0.0, 0) if not self._sent and abs(watts - self.power_actual) >= RAMP_JUMP_W else None
+                self._sent.append((now, watts))
             self.device_queue.put_nowait((Command.POWER, _limits(watts)))
         else:
             return self.power_actual
@@ -440,9 +465,59 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                     self.on_invalidate()
         if not self.ip and (ip := payload.get("ip")):
             self.set_ip(ip)
+        if self.connection != ConnectionType.ZENSDK:
+            return
+
+        # the first movement after a jump from rest gives the wait, the stretch from there to the setpoint gives the rate
+        if self._jump:
+            sent, start, target, first_at, first = self._jump
+            up, moved = target > start, abs(self.power_actual - start)
+            if now - sent > POLL_FAST_MAX_S:
+                self._jump = None
+            elif not first_at and moved > RAMP_MOVED_W:
+                self.learn(self.ramp_wait, up, now - moved / self.ramp[up] - sent, RAMP_LIMITS[1])
+                self._jump = (sent, start, target, now, self.power_actual)
+            elif first_at and abs(target - self.power_actual) < 0.1 * abs(target - start):
+                if abs(self.power_actual - first) >= RAMP_JUMP_W / 2:
+                    self.learn(self.ramp, up, abs(self.power_actual - first) / (now - first_at), RAMP_LIMITS[0])
+                self._jump = None
+
+        # a device that has followed its setpoints in the calculation is what it reports: those setpoints are done, the ones it still waits on stay
+        self.line_to(now)
+        watts = self._line[-1][1]
+        due = [target for sent, target in self._sent if sent + self.ramp_wait[target > watts] <= now]
+        if not due or abs(due[-1] - watts) < 1:
+            self._sent = deque(((sent, target) for sent, target in self._sent if sent + self.ramp_wait[target > watts] > now), maxlen=self._sent.maxlen)
+            self._line.append((now, float(self.power_actual)))
+
+    def learn(self, values: list[float], up: bool, measured: float, limits: tuple[float, float]) -> None:
+        # a measurement moves the learned value a part of the way, inside what is plausible
+        values[up] += RAMP_LEARN * (max(limits[0], min(limits[1], measured)) - values[up])
+
+    def line_to(self, until: float) -> None:
+        # the calculated power up to now: after its wait the device moves to each setpoint sent, at the rate of that direction
+        at, watts = self._line[-1]
+        if not at:
+            return  # no reading yet to start from
+        at = max(at, until - LINE_KEEP_S)
+        while at + LINE_STEP_S <= until:
+            at += LINE_STEP_S
+            target = next((target for sent, target in reversed(self._sent) if sent + self.ramp_wait[target > watts] <= at), watts)
+            step = self.ramp[target > watts] * LINE_STEP_S
+            watts += max(-step, min(step, target - watts))
+            self._line.append((at, watts))
+
+    def power_metered(self, age: float = 0.0) -> int:
+        # what the device delivered over the second the meter value covers, from the setpoints sent and how it follows them
+        if self.connection != ConnectionType.ZENSDK:
+            return self.power_actual
+        self.line_to(now := time.time())
+        second = [watts for at, watts in self._line if now - age - METER_S < at <= now - age]
+        return round(sum(second) / len(second)) if second else self.power_actual
 
     async def device_loop(self) -> None:
         timeout = 2
+        read_at = time.time() + POLL_S  # when the next zenSDK reading is due; a command in between does not push it back
         state = self.state  # the status at the end of the previous round
         # the last 100 % from the recorder, once; a read that fails leaves the calibration off and the loop running
         try:
@@ -492,9 +567,11 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                             self.set_state(DeviceState.OFFLINE)
                         timeout = 2 if self.connection != ConnectionType.OFFLINE else min(180, 2 * timeout)
                     case ConnectionType.ZENSDK:
-                        # a measured value every second until the power follows the last command, as on the broker
-                        timeout = 1 if not self.power_reached(time.time()) else 2
-                        await self.cmd_zensdk(value)
+                        await self.cmd_zensdk(value, read := cmd == Command.TIMEOUT or time.time() >= read_at)
+                        # fast readings until the power has reached the last setpoint; a command only brings the next reading closer, never holds it off
+                        moving = not self._silent and abs(self.power_actual - self.power_setpoint) > self.DEADBAND_W and time.time() - self.power_since < POLL_FAST_MAX_S
+                        read_at = time.time() + (POLL_FAST_S if moving else POLL_S) if read else min(read_at, time.time() + 2 * POLL_FAST_S) if moving else read_at
+                        timeout = max(0.0, read_at - time.time())
                     case ConnectionType.BLE:
                         timeout = 2
                         if cmd != Command.TIMEOUT:
@@ -515,7 +592,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                 if cmd != Command.TIMEOUT:
                     self.device_queue.task_done()
 
-    async def cmd_zensdk(self, payload: Any) -> None:
+    async def cmd_zensdk(self, payload: Any, read: bool = True) -> None:
         try:
             session = async_get_clientsession(self.hass)
 
@@ -530,12 +607,13 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                         _LOGGER.warning("ZENSDK write rejected for %s: HTTP %s %s", self.device_id, response.status, (await response.text())[:200])
 
             # get the properties; an answer with data puts the device on zenSDK, also one that came in over the broker; an empty one leaves it to the timeout
-            async with session.get(f"http://{self.ip}/properties/report", headers=HTTP_HEADER, timeout=HTTP_TIMEOUT) as response:
-                payload = json.loads(await response.text())
-            self._silent = 0
-            self.update_properties(payload, now := time.time())
-            if self._msg_update == now:
-                self._connected(ConnectionType.ZENSDK)
+            if read:
+                async with session.get(f"http://{self.ip}/properties/report", headers=HTTP_HEADER, timeout=HTTP_TIMEOUT) as response:
+                    payload = json.loads(await response.text())
+                self._silent = 0
+                self.update_properties(payload, now := time.time())
+                if self._msg_update == now:
+                    self._connected(ConnectionType.ZENSDK)
             await self._to_own_broker(session)
 
         except Exception as err:
@@ -547,8 +625,6 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                 if self._silent >= OFFLINE_POLLS:
                     self._silent = 0
                     self._connected(ConnectionType.OFFLINE)
-                else:
-                    await asyncio.sleep(RETRY_S)
 
     def _connected(self, kind: ConnectionType) -> None:
         # the connection a round ended on; a change is an event
