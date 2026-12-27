@@ -177,7 +177,7 @@ class Distribution(EntityDevice):
         # Battery fleet aggregate (sum / capacity-weighted over all units)
         HaSensor(self, "soc", uom="%", device_class="battery", state_class="measurement", precision=1)
         HaSensor(self, "capacity_kwh", uom="kWh", device_class="energy_storage", state_class="measurement", precision=1)
-        HaSensor(self, "available_kwh", uom="kWh", device_class="energy_storage", state_class="measurement", precision=1)
+        HaSensor(self, "available_kwh", uom="kWh", device_class="energy_storage", state_class="measurement", precision=2)
         HaSensor(self, "charge_power", uom="W", device_class="power", state_class="measurement", aggr=True)
         HaSensor(self, "discharge_power", uom="W", device_class="power", state_class="measurement", aggr=True)
 

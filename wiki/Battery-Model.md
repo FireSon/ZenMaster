@@ -61,6 +61,16 @@ end value per kWh = mean sell price of the 4 hours after the horizon + CALIBRATE
 
 Using the sell price, not the buy price, keeps the plan from buying energy just to hoard it.
 
+## Start price
+
+What is in a pack when the plan starts was paid for: the fleet's stock has an average cost per kWh (see "How savings are computed"). That price goes into the plan. Per pack a column `held` follows what it started with and still holds:
+
+- it starts at the SoC of the start and is never more than the SoC;
+- it only goes down, and only by a discharge, so a later charge is new stock at the price of its own quarter;
+- what is still held at the end of the plan is worth the start price there, not the sell price.
+
+So the stock of the start leaves where the price it avoids beats what it cost plus the wear, or where the plan can buy it back cheaper later. A stock without a price yet (a new installation) is planned without this.
+
 ## Calibration discount
 
 A battery's SoC reading drifts when the pack never reaches 100 %. A Zendure SolarFlow battery therefore asks for a full charge now and then. The due days count from the last day the SoC reached 100 % (read from the recorder at start, and updated live):
@@ -118,8 +128,10 @@ The **round-trip efficiency (RTE)** is published as a sensor on each battery so 
 
 ZenMaster treats the energy in the fleet as stock with a **weighted average cost**:
 
-- A charge adds kWh at the price of that quarter: grid energy at the buy price, own solar at the sell price (the export income given up). The average cost of the stock is updated.
+- A charge adds kWh at the price of that quarter: grid energy at the buy price, own solar at the sell price (the export income given up). The average cost of the stock is updated. What a pack's own panels bring beyond what its inverter delivers in that quarter is such a charge of solar.
 - A discharge saves the difference between the price it avoids and the average cost: the buy price for what the house uses, the sell price for what goes to the grid.
+- After every quarter the stock is the content the packs measure (`available_kwh`), so it is never more than the fleet can hold. What a charge lost on the way in goes into the average cost: the money stays, the kWh are fewer. A discharge or a quarter at rest leaves the average cost as it is.
+- A stored stock above the fleet's capacity is dropped: it starts again at the measured content, at the price the cost log has for it.
 
 ```
 saving = (discharge - to grid) * (buy - average cost) + to grid * (sell - average cost)

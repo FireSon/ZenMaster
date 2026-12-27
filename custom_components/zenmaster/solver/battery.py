@@ -56,19 +56,24 @@ class BatteryUnit:
         self.probe = lp.column(hi=0.0)  # the probe's share this pack stores, over AC like a charge
         self.slow = lp.column()  # the part of the charge that goes in above the tail level
         self.top = lp.column(cost=TOP_EUR)  # the SoC above the tail level
+        self.held = lp.column(hi=0.0)  # what it started with and has held ever since
         soc = lp.row_delta(lambda t1, t2: self.soc[t1] - self.soc[t2] - self.gain * (ac_in * (self.charge[t2] + self.probe[t2] - self.lost * self.slow[t2]) + DC_IN * self.dc_in[t2]) + self.gain * self.discharge[t2], const=0.0, label=("soc", key, lambda: 1 / self.cap if self.cap else 0.0, "EUR/kWh"))
         # the SoC above the level rises on the slow part only
         top = lp.row_delta(lambda t1, t2: self.top[t1] - self.top[t2] - self.gain * ac_in * (1 - self.lost) * self.slow[t2], const=0.0)
         # a quarter is shared between full power under the level and the tail's power above it
         share = lp.row_delta(lambda t1, t2: self.kw * self.charge[t2] + (self.in_max - self.kw) * self.slow[t2], hi=lambda t: self.in_max * self.kw)
-        self.rebuild = lambda: (soc(), top(), share())
+        self.rebuild = lambda: (soc(), top(), share(), held())
         lp.row_quarter({self.slow: 1.0, self.charge: -1.0}, hi=0.0)
         lp.row_quarter({self.soc: 1.0, self.top: -1.0}, hi=lambda t: self.level)
+        # what it started with is never more than what is in it, leaves by a discharge alone and does not come back: a later charge is new stock at its own price
+        lp.row_quarter({self.held: 1.0, self.soc: -1.0}, hi=0.0)
+        lp.row_delta(lambda t1, t2: self.held[t1] - self.held[t2], hi=0.0)
+        held = lp.row_delta(lambda t1, t2: self.held[t1] - self.held[t2] + self.gain * self.discharge[t2], lo=0.0)
         # its own panels either fill the pack or leave through its inverter, which also carries the discharge
         lp.row_quarter({self.dc_in: 1.0, self.dc_out: 1.0}, hi=lambda t: self.solar[t], label=("own_solar", key, 4.0, "EUR/kWh"))
         lp.row_quarter({self.discharge: 1.0, self.dc_out: 1.0}, hi=lambda t: self.out_max, label=("inverter", key, 4.0, "EUR/kWh"))
 
-    def prerun(self, h: int, meters: dict[str, np.ndarray], wear_mean: float, terminal: float, at: int = 1, share: float = 0.0) -> None:
+    def prerun(self, h: int, meters: dict[str, np.ndarray], wear_mean: float, terminal: float, at: int = 1, share: float = 0.0, basis: float | None = None) -> None:
         x = self.device
         self.cap = x.kwh * (x.soc_max - x.soc_min) / 100 if x.state > DeviceState.OFFLINE and x.allow_control else 0.0
         if self.gain != (gain := 0.25 / self.cap if self.cap else 0.0):
@@ -111,6 +116,10 @@ class BatteryUnit:
         self.top.lower[0] = self.top.upper[0] = max(0.0, start - self.level)
         # realizable terminal value = sell price (prevents buy-to-hoard); due for a calibration, a kWh still in the pack at the end is worth a discount more, one that is discharged again earns none
         self.soc.costs[h - 1] = -self.cap * (terminal + CALIBRATE_EUR * x.calibrate())
+        # the start price (Jan, 2026-12-27): what the pack starts with is worth what it cost while it stays in, never the sell price, so it leaves where the price avoided beats that plus the wear
+        self.held.upper[0:h] = start
+        self.held.lower[0] = start
+        self.held.costs[h - 1] = -self.cap * (basis - terminal) if basis is not None else 0.0
 
         # a pack that has worked more than the fleet's average costs more per kWh, one that worked less costs less, so the plan turns to it later; the average stays WEAR_EUR
         self.discharge.costs[0:h] = WEAR_EUR * (1 + WEAR_BIAS * (x.wear / wear_mean - 1) if wear_mean else 1) * 0.25
@@ -199,7 +208,7 @@ class DistributionEntry(SolverEntry):
             lp.row_quarter({u.charge: 1.0}, hi=lambda t, u=u: max(0.0, u.in_max - u.load[12 + t]))
 
     @staticmethod
-    def _walk(stock: float, basis: float, charge: float, discharge: float, charge_grid: float, discharge_grid: float, buy: float, sell: float) -> tuple[float, float, float]:
+    def _walk(stock: float, basis: float, charge: float, discharge: float, charge_grid: float, discharge_grid: float, buy: float, sell: float, stored: float | None = None) -> tuple[float, float, float]:
         # one step of the stock: a charge sets its average price (grid at buy, own solar at sell), a discharge saves against that price
         saving = 0.0
         if charge > 0:
@@ -208,6 +217,11 @@ class DistributionEntry(SolverEntry):
         if discharge > 0:
             saving = (discharge - discharge_grid) * (buy - basis) + discharge_grid * (sell - basis)
             stock = max(0.0, stock - discharge)
+        # the stock is what the packs hold, the price what went in (Jan, 2026-12-27): what a charge lost goes into the price, any other loss leaves it
+        if stored is not None:
+            if charge > 0 and stored > 0:
+                basis *= stock / stored
+            stock = max(stored, 0.0)
         return stock, basis, saving
 
     async def entry_prerun(self, lp: LpSolver, now: Any) -> None:
@@ -232,17 +246,23 @@ class DistributionEntry(SolverEntry):
                     continue
                 fresh[key] = float(value)
                 delta[key] = max(0.0, fresh[key] - self._counters.get(key, fresh[key]))
+            stored = getattr(d.entities.get("available_kwh"), "state", None)
+            # a stock above what the fleet can hold is no stock (Jan, 2026-12-27): it starts again at the content measured, at the price the cost log has for it; in every run, the first after a restart too
+            if stored is not None and (capacity := getattr(d.entities.get("capacity_kwh"), "state", None)) and self.stock > capacity:
+                await self.costlog.load(lp.hass)
+                if (held := self.costlog.pools[0] + self.costlog.pools[1]) > 0:
+                    self.stock, self.basis = max(stored, 0.0), (self.costlog.pools[2] + self.costlog.pools[3]) / held
             if {"charge_power", "discharge_power", "grid_import", "grid_export"} <= delta.keys() and self._counters:
                 charge, discharge = delta["charge_power"], delta["discharge_power"]
-                self.stock, self.basis, saving = self._walk(self.stock, self.basis, charge, discharge, min(charge, delta["grid_import"]), min(discharge, delta["grid_export"]), float(lp.price_buy.data[lp.settle]), float(lp.price_sell.data[lp.settle]))
+                # the packs' own panels feed their inverter first, the rest goes into the pack as a charge of solar, at the sell price (Jan, 2026-12-27)
+                dc = sum(delta.get(u.device.device_id, 0.0) for u in self._units)
+                self.stock, self.basis, saving = self._walk(self.stock, self.basis, charge + max(0.0, dc - discharge), discharge, min(charge, delta["grid_import"]), min(discharge, delta["grid_export"]), float(lp.price_buy.data[lp.settle]), float(lp.price_sell.data[lp.settle]), stored)
                 self.savings += saving
                 # the cost log books only a measurement of one quarter; after a gap the quarters stay missing (Jan, 2026-12-06)
                 if lp.settle >= 11 and "house_solar" in delta:
                     panels = {power for power, _ in d.solar_panels}
-                    dc = sum(delta.get(u.device.device_id, 0.0) for u in self._units)
                     # a pack's own panels picked as a solar panel are in house_solar as well; they count once, as DC
                     ac = max(0.0, delta["house_solar"] - sum(delta.get(u.device.device_id, 0.0) for u in self._units if getattr(u.device.entities.get("solar"), "entity_id", None) in panels))
-                    stored = getattr(d.entities.get("available_kwh"), "state", None)
                     moment = datetime.fromtimestamp((lp._last_slot - 12 + lp.settle) * 900, now.tzinfo)
                     await self.costlog.add(lp.hass, moment, delta["grid_import"], delta["grid_export"], charge, discharge, ac, dc, float(lp.price_buy.data[lp.settle]), float(lp.price_sell.data[lp.settle]), stored)
             self._counters.update(fresh)
@@ -285,7 +305,7 @@ class DistributionEntry(SolverEntry):
         at, share = self._floor(lp, h)
         for u in self._units:
             u.load = series.get(f"{u.device.off_grid_consumer}_power", u.load)
-            u.prerun(h, meters, wear_mean, terminal, at, share)
+            u.prerun(h, meters, wear_mean, terminal, at, share, self.basis if self.stock > 0 else None)  # a kassa that holds nothing has no price yet
 
     def _floor(self, lp: LpSolver, h: int) -> tuple[int, float]:
         # the quarter after the lowest price in the plan and the share of each pack to hold there
