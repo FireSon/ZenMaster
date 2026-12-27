@@ -87,7 +87,7 @@ The mode holds for one session: when the cable is unplugged it goes back to Pric
 
 A quarter without a plan stops the charger: ZenMaster writes a charge power of 0. A charger that refuses 0 gets a pause switch (`pause_switch`, on is paused): ZenMaster then turns that switch on instead, and off again before the next planned quarter.
 
-The energy to charge is `(target % - current state of charge) x battery capacity`. A car without a state of charge sensor counts as empty: it is planned to the target and stops by itself when it is full. The target is the departure target (capped by the maximum state of charge) in Ready by, and the maximum state of charge in the other modes. The plan covers the quarters until the departure time, or one day when no departure time is set.
+The energy to charge is `(target % - current state of charge) x battery capacity`. A car without a state of charge sensor counts as empty: it is planned to the target and stops by itself when it is full. The target is the departure target (capped by the maximum state of charge) in Ready by, and the maximum state of charge in the other modes. The plan covers the quarters until the departure time, or until 08:00 when no departure time is set.
 
 ### Which car is on the cable
 

@@ -234,8 +234,8 @@ class ElectricVehicle(SolverEntry, ConsumerDevice):
             return
 
         now_slot = (now.hour * 60 + now.minute) // 15
-        # the quarters until departure; a full day when the time is not readable
-        slots_until_departure = 96 if (slot := time_to_slot(self.departure_time)) is None else (slot - now_slot) % 96 or 96
+        # the quarters until departure; 08:00 when the time is not readable (Jan, 2026-12-26)
+        slots_until_departure = ((32 if (slot := time_to_slot(self.departure_time)) is None else slot) - now_slot) % 96 or 96
 
         # Price: the LP weighs a kWh in the car, worth the compensation, against the sun, the grid and the batteries; the grid weight is not the car's
         if self.ev_charge_mode in _CHOSEN:
