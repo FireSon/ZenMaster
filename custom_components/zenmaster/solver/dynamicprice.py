@@ -142,6 +142,8 @@ class DynamicPrice(SolverEntry):
         p = self._provider
         if self.hass is not None:
             if p.last_fetch is None:
+                # the sell price from before the rebuild may rest on old settings: nothing is sold until the new one is in
+                self.price_sell.data[12:] = 0.0
                 await self._refresh(now)
             # after the publish time a refresh, and again every quarter until tomorrow is in
             elif (publish := datetime.combine(now.date(), p.publish, now.tzinfo)) <= now and (p.last_fetch < publish or not p.complete(now)):
