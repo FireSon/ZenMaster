@@ -591,8 +591,9 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                         persistent_notification.async_create(self.hass, f"{self.name}: {self.state.name.lower()} since {time.strftime('%H:%M')}", PANEL_TITLE, f"{DOMAIN}_grid_{self.sn}")
                     state = self.state
 
-                # due for a calibration or done with it, every round
-                self.calibration()
+                # due for a calibration or done with it, every round the device can be written to: on the broker with its client connected, otherwise not offline
+                if self.mqtt if self.connection in (ConnectionType.CLOUD, ConnectionType.LOCAL) else self.connection != ConnectionType.OFFLINE:
+                    self.calibration()
 
                 # then act on that state
                 match self.connection:

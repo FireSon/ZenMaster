@@ -1049,10 +1049,6 @@
         "name": "Cena za oddanie",
         "description": "Cena za kWh otrzymywana za oddanie do sieci. Puste: nic."
       },
-      "saldering": {
-        "name": "Net metering",
-        "description": "Oddana energia jest rozliczana po cenie zakupu."
-      },
       "import_markup": {
         "name": "Marża zakupu",
         "description": "Marża dostawcy za kWh do ceny spot. Puste: domyślna wartość dostawcy."

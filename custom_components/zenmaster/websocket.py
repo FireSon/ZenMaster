@@ -389,13 +389,13 @@ def _history_days(daily, hourly, ids, panels, costs, plans):
         return dt_util.as_local(stat_to_time(row.get("start"))).date()
 
     def gains(entity, field):
-        # a monotone counter: the gain of a day is the step to the next day
+        # a monotone counter, its day row the reading at the end of that day: the gain of a day is the step from the day before
         by_day = {}
         for row in daily.get(entity, []):
             if (value := row.get(field)) is not None:
                 by_day[day_of(row)] = float(value)
         days = sorted(by_day)
-        return {d: max(0.0, by_day[n] - by_day[d]) for d, n in zip(days, days[1:])}
+        return {n: max(0.0, by_day[n] - by_day[d]) for d, n in zip(days, days[1:])}
 
     solar = {}
     for entity in panels:  # power in W: the day mean over 24 h is the day total in kWh

@@ -62,6 +62,6 @@ The panel uses the websocket command `zenmaster/play` (admin only). It takes two
 | `values` | per entry id, battery device id or `distribution`: attributes to set on the copy | `{"solver": {"ac_in": 0.8}}` |
 | `series` | per series id: values from the current quarter on | `{"temp": [-5.0, -5.0, ...]}` |
 
-The panel only sets battery capacity, `ac_in` on the battery entry and the two price series, but the command accepts any plain attribute and any series of the plan, such as `solar`, `temp` or `price_sell`, or net metering on the price entry. Without `values` and `series` it returns the live plan's series unchanged. See [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner) for the series and [Battery model](https://github.com/FireSon/ZenMaster/wiki/Battery-Model) for `ac_in`.
+The panel only sets battery capacity, `ac_in` on the battery entry and the two price series, but the command accepts any plain attribute and any series of the plan, such as `solar`, `temp` or `price_sell`. Without `values` and `series` it returns the live plan's series unchanged. See [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner) for the series and [Battery model](https://github.com/FireSon/ZenMaster/wiki/Battery-Model) for `ac_in`.
 
 In the code: `custom_components/zenmaster/playground/solve.py`, `custom_components/zenmaster/playground/bare.py`, `custom_components/zenmaster/playground/fleet.py`, `custom_components/zenmaster/coordinator.py`, `custom_components/zenmaster/websocket.py`, `ui/src/zm-app.ts`, `ui/src/components/zm-overview.ts`

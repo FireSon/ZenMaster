@@ -141,7 +141,7 @@ def test_the_code_is_never_stored_and_the_attempt_is():
     payload = {}
     Config().serialize(dp, "price", payload)
     assert "otp" not in payload["price"], "de code mag nooit opgeslagen worden"
-    assert {f.id for f in DynamicPrice.CONFIG} == {"id", "provider", "saldering", "fixed_price", "fixed_offpeak_price", "fixed_offpeak_hours", "fixed_feedin_price", "import_markup", "fixed_cost_per_day", "country", "grid_fee", "offpeak_hours", "offpeak_hours_summer", "export_factor", "export_markup", "email", "password", "access_token", "client_id", "client_secret", "request_code", "needcode", "otp"}
+    assert {f.id for f in DynamicPrice.CONFIG} == {"id", "provider", "fixed_price", "fixed_offpeak_price", "fixed_offpeak_hours", "fixed_feedin_price", "import_markup", "fixed_cost_per_day", "country", "grid_fee", "offpeak_hours", "offpeak_hours_summer", "export_factor", "export_markup", "email", "password", "access_token", "client_id", "client_secret", "request_code", "needcode", "otp"}
 
 
 def test_needcode_drives_the_code_field():
@@ -154,7 +154,7 @@ def test_needcode_drives_the_code_field():
 
 
 def test_saving_the_card_never_asks_for_a_code():
-    # the whole point: changing saldering, or any other field, must not send mail
+    # the whole point: changing any field must not send mail
     class Fake:
         last_fetch = None
         known_until = 0

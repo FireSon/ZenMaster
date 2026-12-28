@@ -1049,10 +1049,6 @@
         "name": "Einspeisevergütung",
         "description": "Preis pro kWh, den du für die Einspeisung bekommst. Leer: nichts."
       },
-      "saldering": {
-        "name": "Saldierung",
-        "description": "Die Einspeisung wird zum Bezugspreis verrechnet."
-      },
       "import_markup": {
         "name": "Bezugsaufschlag",
         "description": "Aufschlag des Lieferanten pro kWh auf den Spotpreis. Leer: der Standard des Lieferanten."

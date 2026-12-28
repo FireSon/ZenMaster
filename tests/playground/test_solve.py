@@ -1,7 +1,5 @@
 import asyncio
 
-import numpy as np
-
 from custom_components.zenmaster.playground.solve import solve
 from live import frozen, live_set
 
@@ -15,7 +13,7 @@ def test_nothing_changes_in_the_live_set() -> None:
     # every live entry and every live series is the same before and after a solve with knobs on
     live, entries, now, hass = live_set()
     before, history = frozen(entries), live.history()
-    asyncio.run(solve(live, entries, now, {"price": {"saldering": True}}, {"price_sell": [-0.05] * 100, "solar": [1.0] * 100, "temp": [-5.0] * 100}))
+    asyncio.run(solve(live, entries, now, {"price": {"import_markup": 0.05}}, {"price_sell": [-0.05] * 100, "solar": [1.0] * 100, "temp": [-5.0] * 100}))
     assert frozen(entries) == before
     assert live.history() == history
 
@@ -25,7 +23,7 @@ def test_nothing_goes_out() -> None:
     live, entries, now, hass = live_set()
     # the charger write of the live tick goes first, so only what solve sends is left
     hass.out.clear()
-    asyncio.run(solve(live, entries, now, {"price": {"saldering": True}}, {"solar": [1.0] * 100}))
+    asyncio.run(solve(live, entries, now, {"price": {"import_markup": 0.05}}, {"solar": [1.0] * 100}))
     assert hass.out == []
 
 
@@ -66,15 +64,4 @@ def test_the_temperature_changes_the_plan_and_not_the_live_series() -> None:
     history = live.history()
     plan = by_id(asyncio.run(solve(live, entries, now, series={"temp": [-5.0] * 96})))
     assert plan["temp"][12:108] == [-5.0] * 96 and plan["temp"] != history["data"]["temp"]
-    assert live.history() == history
-
-
-def test_saldering_sells_at_the_buy_price_in_the_playground_only() -> None:
-    # net metering on the price entry: the playground sells at the buy price, the live entry keeps its setting and its sell price
-    live, entries, now, hass = live_set()
-    history = live.history()
-    plan = by_id(asyncio.run(solve(live, entries, now, {"price": {"saldering": True}})))
-    assert plan["price_sell"] == plan["price_buy"]
-    assert entries[0].saldering is False
-    assert not np.array_equal(history["data"]["price_sell"], history["data"]["price_buy"])
     assert live.history() == history

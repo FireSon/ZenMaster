@@ -1049,10 +1049,6 @@
         "name": "Prix de revente",
         "description": "Prix par kWh que vous recevez pour l'injection. Vide : rien."
       },
-      "saldering": {
-        "name": "Compensation",
-        "description": "L'injection est compensée au prix d'achat."
-      },
       "import_markup": {
         "name": "Majoration d'achat",
         "description": "Majoration du fournisseur par kWh sur le prix spot. Vide : la valeur par défaut du fournisseur."

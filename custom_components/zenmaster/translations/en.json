@@ -1049,10 +1049,6 @@
         "name": "Feed-in price",
         "description": "Price per kWh you get for feed-in. Empty: nothing."
       },
-      "saldering": {
-        "name": "Net metering",
-        "description": "Feed-in is settled at the import price."
-      },
       "import_markup": {
         "name": "Import markup",
         "description": "Supplier markup per kWh on the spot price. Empty: the supplier's default."
