@@ -334,6 +334,27 @@ def test_a_dropped_connection_is_warned_and_an_asked_one_is_not(caplog) -> None:
     assert [r.levelname for r in caplog.records if "disconnected, rc=Unspecified error" in r.getMessage()] == ["WARNING"]
 
 
+@pytest.mark.parametrize(("conn", "step", "login", "reason", "clashes"), [
+    (ConnectionType.CLOUD, 2, "Success", "Unspecified error", 2),  # issue 230: another client with the same id
+    (ConnectionType.CLOUD, 33, "Success", "Unspecified error", 2),  # ten drops in 297 s
+    (ConnectionType.CLOUD, 34, "Success", "Unspecified error", 0),  # ten drops in 306 s
+    (ConnectionType.CLOUD, 2, "Not authorized", "Unspecified error", 0),  # refused, so never connected
+    (ConnectionType.CLOUD, 2, "Success", "Normal disconnection", 0),  # asked for by unload
+    (ConnectionType.LOCAL, 2, "Success", "Unspecified error", 0),  # the user's own broker
+])
+def test_a_cloud_connection_that_keeps_dropping_is_a_clash(monkeypatch, conn, step, login, reason, clashes) -> None:
+    driver, now, seen = make_driver({}), [0.0], []
+    driver.hass.loop = SimpleNamespace(call_soon_threadsafe=lambda func: func())
+    driver.on_clash = lambda: seen.append(now[0])
+    monkeypatch.setattr("custom_components.zenmaster.zendure.driver.time", SimpleNamespace(monotonic=lambda: now[0]))
+    client = SimpleNamespace(subscribe=lambda *a: None, publish=lambda *a: None)
+    for _ in range(20):
+        driver._on_mqtt_connect(client, conn, None, ReasonCode(PacketTypes.CONNACK, login), None)
+        driver._on_mqtt_disconnect(client, conn, None, ReasonCode(PacketTypes.DISCONNECT, reason), None)
+        now[0] += step
+    assert seen == [9 * step, 19 * step][:clashes]
+
+
 def test_an_unreachable_broker_warns_once_per_outage(caplog) -> None:
     # paho retries on its own: the warning names the broker once, and again after a connection that worked
     driver = make_driver({})

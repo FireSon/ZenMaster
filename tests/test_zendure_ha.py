@@ -1,4 +1,4 @@
-"""Zendure-HA is disabled as long as ZenMaster is active, and enabled again when ZenMaster stops."""
+"""Zendure-HA is disabled when the cloud connection keeps dropping, and enabled again when ZenMaster stops."""
 
 import asyncio
 import json
@@ -69,7 +69,8 @@ class World:
 
         class Coordinator:
             def __init__(self, hass, entry) -> None:
-                self.drivers, self.log = {}, integration.logging.NullHandler()
+                self.drivers, self.log = {"zendure": SimpleNamespace(on_clash=None, unload=self.unload)}, integration.logging.NullHandler()
+                world.driver = self.drivers["zendure"]
 
             async def async_setup(self) -> None:
                 world.order.append("connect, other disabled: " + str([bool(e.disabled_by) for e in world.entries.async_entries(ZENDURE_HA)]))
@@ -113,6 +114,11 @@ class World:
         await integration.async_setup_entry(self.hass, self.zenmaster)
         await self.settle()
 
+    async def clash(self) -> None:
+        # the driver saw the cloud connection drop too often
+        self.driver.on_clash()
+        await self.settle()
+
     async def stop(self, disabled: bool = False, removed: bool = False) -> None:
         # Home Assistant sets disabled_by before the unload, runs the callbacks last in first out, and forgets a removed entry before async_remove_entry
         self.zenmaster.disabled_by = "user" if disabled else None
@@ -130,17 +136,19 @@ def world(monkeypatch) -> World:
     return World(monkeypatch)
 
 
-async def test_zendure_ha_is_disabled_before_zenmaster_connects(world) -> None:
+async def test_zendure_ha_stays_enabled_until_the_cloud_connection_keeps_dropping(world) -> None:
     other = world.entries.add("other", ZENDURE_HA)
     await world.start()
+    assert other.disabled_by is None and world.issues == {} and world.zenmaster.data == {}
+    await world.clash()
     assert other.disabled_by == "user" and other.state == "not_loaded"
-    assert world.order == ["connect, other disabled: [True]"]
     assert world.issues == {ZENDURE_HA: "zendure_ha_disabled"}
 
 
 async def test_without_zendure_ha_nothing_happens(world) -> None:
     world.entries.add("ignored", ZENDURE_HA, source="ignore")
     await world.start()
+    await world.clash()
     await world.stop(disabled=True)
     assert world.entries.calls == [] and world.issues == {} and world.zenmaster.data == {}
 
@@ -148,9 +156,11 @@ async def test_without_zendure_ha_nothing_happens(world) -> None:
 async def test_a_reload_leaves_zendure_ha_disabled(world) -> None:
     other = world.entries.add("other", ZENDURE_HA)
     await world.start()
+    await world.clash()
     await world.stop()
     assert other.disabled_by == "user"
     await world.start()
+    assert world.order[-1] == "connect, other disabled: [True]"
     await world.stop(disabled=True)
     assert other.disabled_by is None, "still known after the reload as disabled by ZenMaster"
 
@@ -159,6 +169,7 @@ async def test_a_reload_leaves_zendure_ha_disabled(world) -> None:
 async def test_zendure_ha_is_enabled_again_when_zenmaster_stops(world, how) -> None:
     other = world.entries.add("other", ZENDURE_HA)
     await world.start()
+    await world.clash()
     await world.stop(**{how: True})
     assert other.disabled_by is None and other.state == "loaded"
     assert world.issues == {}
@@ -169,6 +180,7 @@ async def test_zendure_ha_is_enabled_again_when_zenmaster_stops(world, how) -> N
 async def test_zendure_ha_the_user_disabled_stays_disabled(world, how) -> None:
     other = world.entries.add("other", ZENDURE_HA, disabled_by="user")
     await world.start()
+    await world.clash()
     await world.stop(**{how: True})
     assert other.disabled_by == "user" and world.entries.calls == [] and world.issues == {}
 
@@ -176,6 +188,7 @@ async def test_zendure_ha_the_user_disabled_stays_disabled(world, how) -> None:
 async def test_what_the_user_disables_after_zenmaster_stopped_stays_disabled(world) -> None:
     other = world.entries.add("other", ZENDURE_HA)
     await world.start()
+    await world.clash()
     await world.stop(disabled=True)
     await world.entries.async_set_disabled_by("other", "user")
     await world.start()
@@ -183,17 +196,28 @@ async def test_what_the_user_disables_after_zenmaster_stopped_stays_disabled(wor
     assert other.disabled_by == "user"
 
 
-async def test_zendure_ha_enabled_while_zenmaster_runs_is_disabled_again(world) -> None:
+async def test_zendure_ha_the_user_enables_again_stays_enabled_until_the_next_clash(world) -> None:
     other = world.entries.add("other", ZENDURE_HA)
     await world.start()
+    await world.clash()
     await world.entries.async_set_disabled_by("other", None)
     await world.settle()
-    assert other.disabled_by == "user"
+    assert other.disabled_by is None and world.issues == {} and world.zenmaster.data == {}
+    await world.clash()
+    assert other.disabled_by == "user" and world.issues == {ZENDURE_HA: "zendure_ha_disabled"}
+
+
+async def test_zendure_ha_enabled_while_zenmaster_was_off_is_forgotten_at_the_start(world) -> None:
+    other = world.entries.add("other", ZENDURE_HA)
+    world.zenmaster.data = {ZENDURE_HA: "other"}
+    await world.start()
+    assert other.disabled_by is None and world.issues == {} and world.zenmaster.data == {}
 
 
 async def test_the_issue_is_there_again_after_a_restart_and_stays_ignored(world) -> None:
     world.entries.add("other", ZENDURE_HA)
     await world.start()
+    await world.clash()
     # a restart of Home Assistant: nothing is unloaded, an issue that is not made again does not show, what the user ignored is remembered
     world.issues.clear()
     world.entries.listeners.clear()
@@ -206,15 +230,17 @@ async def test_the_issue_is_there_again_after_a_restart_and_stays_ignored(world)
 async def test_an_ignored_issue_shows_again_when_zendure_ha_is_disabled_anew(world) -> None:
     world.entries.add("other", ZENDURE_HA)
     await world.start()
+    await world.clash()
     world.ignored = True
     await world.entries.async_set_disabled_by("other", None)
-    await world.settle()
+    await world.clash()
     assert world.issues == {ZENDURE_HA: "zendure_ha_disabled"} and not world.ignored
 
 
 async def test_the_issue_goes_when_zendure_ha_is_removed(world) -> None:
     other = world.entries.add("other", ZENDURE_HA)
     await world.start()
+    await world.clash()
     del world.entries.entries["other"]
     world.entries.listeners[0]("removed", other)
     await world.settle()
@@ -232,11 +258,15 @@ async def test_zendure_ha_that_does_not_stop_asks_for_a_restart(world) -> None:
     other = world.entries.add("other", ZENDURE_HA)
     world.entries.stuck = True
     await world.start()
+    await world.clash()
     assert other.disabled_by == "user" and world.issues == {ZENDURE_HA: "zendure_ha_restart"}
 
 
 async def test_a_failed_setup_enables_zendure_ha_again(world) -> None:
     other = world.entries.add("other", ZENDURE_HA)
+    await world.start()
+    await world.clash()
+    await world.stop()
     world.fail = True
     with pytest.raises(RuntimeError):
         await world.start()
