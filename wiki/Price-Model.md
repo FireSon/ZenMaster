@@ -65,8 +65,6 @@ The fixed cost per day is stored with the tariff but is not part of the per-quar
 | Peak | 0.0772 | 0.0171 |
 | Off-peak | 0.0409 | 0.012 |
 
-**Net metering (saldering).** With saldering on, exported kWh are settled at the import price: the sell price is set equal to the buy price for every quarter.
-
 ## How the buy price is built
 
 For Energy-Charts, Nord Pool, the named suppliers and NextEnergy:

@@ -67,7 +67,6 @@ class DynamicPrice(SolverEntry):
             {"value": "TempoProvider", "label": "EDF Tempo (FR)"},
             {"value": "FixedProvider", "label": "Vast tarief"},
         ]}}, cast=str),
-        ConfigField("saldering", {"boolean": {}}, cast=bool),
         ConfigField("fixed_price", {"number": {"step": 0.001, "unit_of_measurement": "EUR/kWh"}}, cast=_optional_float, required=False, visible_when={"provider": ["FixedProvider"]}),
         ConfigField("fixed_offpeak_price", {"number": {"step": 0.001, "unit_of_measurement": "EUR/kWh"}}, cast=_optional_float, required=False, visible_when={"provider": ["FixedProvider"]}),
         ConfigField("fixed_offpeak_hours", {"text": {}}, cast=str, required=False, visible_when={"provider": ["FixedProvider"]}),
@@ -104,7 +103,6 @@ class DynamicPrice(SolverEntry):
         self.code_verifier = ""
         self.token: dict = {}
         self.needcode = False  # a code is being waited for; the card shows the otp field while this is set
-        self.saldering = False  # net metering: exported kWh settled at the import price -> sell = buy
         self.fixed_price = None  # fixed contract: the normal price incl. tax and VAT, the off-peak price in "23:00-07:00[,...]", the feed-in price
         self.fixed_offpeak_price = None
         self.fixed_offpeak_hours = ""
@@ -147,10 +145,8 @@ class DynamicPrice(SolverEntry):
                 await self._refresh(now)
             # after the publish time a refresh, and again every quarter until tomorrow is in
             elif (publish := datetime.combine(now.date(), p.publish, now.tzinfo)) <= now and (p.last_fetch < publish or not p.complete(now)):
-                self.hass.async_create_task(self._refresh(now, lp.globals["request_solve"]))
+                self.hass.async_create_task(self._refresh(now))
         lp.globals["price_valid"] = self._provider.last_fetch is not None
-        if self.saldering:  # net metering: exported kWh are settled at the import price
-            self.price_sell.data[:] = self.price_buy.data[:]
 
     async def authorise(self, hass, otp: str) -> None:
         # A code typed into the price card, submitted with that save. It is exchanged straight away and
@@ -201,7 +197,7 @@ class DynamicPrice(SolverEntry):
         self.outlook = data.get("outlook") or {}
         self.needcode = False  # a restart drops the attempt: press the button again
 
-    async def _refresh(self, now: datetime, resolve=None) -> None:
+    async def _refresh(self, now: datetime) -> None:
         # last_fetch marks a FULLY completed refresh; any failure leaves it unset so the next tick retries
         try:
             buy, sell = await self._provider.fetch(self, now)
@@ -213,8 +209,6 @@ class DynamicPrice(SolverEntry):
         # buy and sell never cross, for every provider and every quarter: crossing reads as free money to the solver
         np.minimum(self.price_sell.data, self.price_buy.data, out=self.price_sell.data)
         self.price_buy.known = self.price_sell.known = self._provider.known_until  # the outlook dashes the prices past this point
-        if resolve:
-            resolve()  # new prices: trigger a fresh solve, which applies saldering in entry_prerun
         self._provider.last_fetch = now
         # the day lows per fetch day, to hold the forecast against the real prices later
         if lows := self._provider.lows:
@@ -225,7 +219,7 @@ class DynamicPrice(SolverEntry):
 class Provider:
     def __init__(self):
         # buy = (spot * import_factor + import_markup + energy_tax + tou) * (1 + vat/100), energy_tax incl. the grid fee
-        # sell = spot * export_factor + export_markup, unless saldering settles export at the buy price
+        # sell = spot * export_factor + export_markup
         self.import_factor: float = 1.0
         self.import_markup: float = 0.0
         self.energy_tax: float = 0.0

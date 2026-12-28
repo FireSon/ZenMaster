@@ -1049,10 +1049,6 @@
         "name": "Terugleververgoeding",
         "description": "Prijs per kWh die je krijgt voor teruglevering. Leeg: niets."
       },
-      "saldering": {
-        "name": "Salderen",
-        "description": "Teruglevering wordt verrekend tegen de inkoopprijs."
-      },
       "import_markup": {
         "name": "Inkoopopslag",
         "description": "Opslag van de leverancier per kWh op de spotprijs. Leeg: de standaard van de leverancier."
