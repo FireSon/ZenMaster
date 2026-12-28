@@ -56,9 +56,13 @@ PHASE_MIN_EVENTS, PHASE_SURE_EVENTS = 5, 10  # clean events needed for a verdict
 PHASE_SURE, PHASE_OTHER = 0.9, 0.3  # the ratio a device must show on its own phase, and the most the other two may show
 PHASE_MARGIN_W = 230  # 1 A at 230 V: a phase at its limit is landed this far under it
 REPLAY_HOURS = 24  # the window the export button pulls from the recorder
-METER_AGES = np.arange(15) / 10  # s the meter value can be old when it arrives
+METER_AGES = np.arange(20) / 10  # s the meter value can be old when it arrives; it ran up to 1.45 s (27-12-2026)
+METER_AGE_START_S = 0.6  # s the meter value is taken to be old until it is measured: the middle of what it runs through
 METER_AGE_MOVE_S = 15  # s after a new setpoint in which the age is measured: the device moves and the meter follows
 METER_AGE_KEEP = 0.99  # share of the counted jumps kept per measured meter value
+METER_AGE_RECENT = 0.9  # the same share for the last values only: they show the meter falling back
+METER_AGE_RESET_S = 0.8  # s the last values put the age earlier than what was counted, from which they replace it
+METER_AGE_CLEAR = 2.0  # and only when they jump this many times less there: without it 86 false fall-backs on 27-12-2026, with it 3
 METER_AGE_LOG_S = 900  # s between two log lines of the measured age
 
 
@@ -146,9 +150,10 @@ class Distribution(EntityDevice):
         self.p1_time = 0.0
         self.p1_latest: tuple[int, list[float], float] = (0, [0, 0, 0, 0], 0.0)  # the newest meter reading: total, per phase, time
         self.p1_waiting = False  # the other half of a consumed/produced pair is on its way
-        self.meter_age = 0.0  # s the meter value is old when it arrives, measured from the jumps of the devices
+        self.meter_age = METER_AGE_START_S  # s the meter value is old when it arrives, measured from the jumps of the devices
         self.meter_demand = np.zeros(len(METER_AGES))  # the house demand at the last measured meter value, per candidate age
-        self.meter_jumps = np.zeros(len(METER_AGES))  # how much that demand jumped, per candidate age
+        self.meter_jumps = np.abs(METER_AGES - METER_AGE_START_S)  # how much that demand jumped, per candidate age; lowest at the start value until the first watts are counted
+        self.meter_recent = np.zeros(len(METER_AGES))  # the same over the last values only
         self.meter_age_date = 0.0
         self.meter_age_count = 0  # meter values the age was measured on since the last log line
         self.wear_date = 0.0
@@ -369,8 +374,14 @@ class Distribution(EntityDevice):
         fleet = [d for d in self.devices if d.state > DeviceState.EXTERNAL]
         if fleet and now - max(d.power_since for d in fleet) < METER_AGE_MOVE_S:
             demand = p1 + np.array([sum(d.power_metered(age) for d in fleet) for age in METER_AGES])
-            self.meter_jumps = self.meter_jumps * METER_AGE_KEEP + np.abs(demand - self.meter_demand)
+            jump = np.abs(demand - self.meter_demand)
+            self.meter_jumps = self.meter_jumps * METER_AGE_KEEP + jump
+            self.meter_recent = self.meter_recent * METER_AGE_RECENT + jump
             self.meter_demand = demand
+            # the age climbs slowly and falls back at once: when the last values put it METER_AGE_RESET_S earlier, they replace what was counted
+            counted = int(np.argmin(self.meter_jumps))
+            if METER_AGES[counted] - METER_AGES[np.argmin(self.meter_recent)] >= METER_AGE_RESET_S and self.meter_recent[counted] >= METER_AGE_CLEAR * self.meter_recent.min():
+                self.meter_jumps = self.meter_recent.copy()
             self.meter_age = float(METER_AGES[np.argmin(self.meter_jumps)])
             self.meter_age_count += 1
         # the measured age, only when it was measured since the last line; the lowest point of the curve through the best candidate and its neighbours

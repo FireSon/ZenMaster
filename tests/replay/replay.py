@@ -3,10 +3,12 @@
 # usage: python tests/replay/replay.py replay-0813.json [mode] ; mode is one of the DistributionModi keys, default smart
 
 import asyncio
+import bisect
 import importlib.util
 import json
 import sys
 import time
+from collections import deque
 
 # fabricates the homeassistant modules; under pytest the suite conftest already did it, and a second set of dummies clashes on metaclass
 if "homeassistant" not in sys.modules:
@@ -23,6 +25,7 @@ from custom_components.zenmaster.distribution import Distribution  # noqa: E402
 from custom_components.zenmaster.number import HaNumber  # noqa: E402
 from custom_components.zenmaster.select import HaSelect  # noqa: E402
 from custom_components.zenmaster.sensor import HaSensor  # noqa: E402
+from custom_components.zenmaster.zendure.solarflow import LINE_KEEP_S, LINE_STEP_S, ZendureSolarFlow  # noqa: E402
 
 for cls in (HaSensor, HaNumber, HaBinarySensor, HaSelect):
     cls.add = staticmethod(lambda *a, **k: None)  # no HA platform outside HA
@@ -49,12 +52,23 @@ class ReplayDevice(DistributionDevice):
         self.soc_min = spec.get("soc_min", self.soc_min)
         self.soc_max = spec.get("soc_max", self.soc_max)
         self.power_phase = Phase(spec.get("phase", 0))
+        self.setpoint_s = spec.get("setpoint_s", SETPOINT_S)  # command to setpoint in this device, when it was measured
+        self.ramp_w_s = spec.get("ramp_w_s", RAMP_W_S)  # the slope of this device, when it was measured
+        self.process_s = spec.get("process_s", PROCESS_S)  # one command per this in this device, when it was measured
+        self.start_s = spec.get("start_s", START_S)  # from standstill to the first power in this device, when it was measured
         self.state = DeviceState.ACTIVE
         self.now = 0.0  # the replay clock, set by the loop; the state stamp carries it instead of the wall clock
         self.queue: list[tuple[float, int]] = []  # commands on their way into the device: (accepted at, target)
-        self.applied = 0  # the setpoint the device works with
+        self.applied = self.power_setpoint = self.power_actual = spec.get("power", 0)  # the setpoint the device works with; a device can start out running
         self.flow_at = 0.0  # from standstill: when the inverter is up and the power starts to move
+        self.at = 0.0  # up to when the power has been followed
         self.last_accept = -1e18
+        # what the control is given of this device: its real power, or with `believed` (wait s, rate W/s) the driver's own calculation from the setpoints sent
+        self.believed = spec.get("believed")
+        self.age = spec.get("age")  # s the meter value is old as the control knows it; None: the age the control measures itself
+        self.ramp_wait, self.ramp = [(self.believed or (0, 0))[0]] * 2, [(self.believed or (0, 0))[1]] * 2
+        self._sent: deque[tuple[float, int]] = deque(maxlen=8)
+        self._line: deque[tuple[float, float]] = deque([(-LINE_KEEP_S, float(self.applied))], maxlen=int(LINE_KEEP_S / LINE_STEP_S) + 8)
         self.power_since = -1e18
 
     def power(self, watts: int, mode: DistributionMode) -> int:
@@ -79,16 +93,45 @@ class ReplayDevice(DistributionDevice):
         if self.power_setpoint != watts:
             self.power_since = self.now
         self.power_setpoint = watts
+        self._sent.append((self.now, watts))
         self.state = DeviceState.SENT
         self.state_since = self.now
-        accept = max(self.now, self.last_accept + PROCESS_S)
-        if accept - self.now < PROCESS_S:
+        accept = max(self.now, self.last_accept + self.process_s)
+        if accept - self.now < self.process_s or not self.process_s:
             self.queue.append((accept, watts))
             self.last_accept = accept
         return self.power_actual
 
     def power_off(self) -> None:
         self.power_setpoint = 0
+
+    def power_metered(self, age: float = 0.0) -> int:
+        # the driver's calculation at the moment the meter value is from: the replay's meter holds the fleet as it stood when it was last followed, a moment and not the second before it
+        if not self.believed:
+            return self.power_actual
+        ZendureSolarFlow.line_to(self, self.now)
+        at = self.at - (age if self.age is None else self.age)
+        return round(next((watts for t, watts in reversed(self._line) if t <= at), self._line[0][1]))
+
+    def report(self, now: float) -> None:
+        # as the driver on a reading: a device that has followed its setpoints in the calculation is what it reports
+        ZendureSolarFlow.line_to(self, now)
+        watts = self._line[-1][1]
+        due = [target for sent, target in self._sent if sent + self.ramp_wait[target > watts] <= now]
+        if not due or abs(due[-1] - watts) < 1:
+            self._sent = deque(((sent, target) for sent, target in self._sent if sent + self.ramp_wait[target > watts] > now), maxlen=self._sent.maxlen)
+            self._line.append((now, float(self.power_actual)))
+
+    def follow(self, until: float, floor: float) -> None:
+        # the power up to `until`: a stop lands at once, otherwise it moves toward the setpoint at its slope once the inverter runs, from where it was left and no further back than `floor`
+        since = max(self.at, self.flow_at, floor)
+        if self.applied == 0:
+            self.power_actual = 0
+        elif until > since:
+            move = self.ramp_w_s * (until - since)
+            delta = self.applied - self.power_actual
+            self.power_actual = self.applied if abs(delta) <= move else self.power_actual + (move if delta > 0 else -move)
+        self.at = until
 
 
 async def replay(data: dict, mode: DistributionMode) -> dict:
@@ -108,6 +151,7 @@ async def replay(data: dict, mode: DistributionMode) -> dict:
         device.soc = data["soc"][key][0]
 
     times, p1s, pvs = data["t"], data["p1"], data["pv"]
+    age, meter = data.get("meter_age", 0.0), []  # s the meter value is old when the control gets it, and the meter as it really was at every tick
     segments, import_wh, export_wh, switches, previous = [], 0.0, 0.0, 0, set()
     recorded_wh = 0.0  # the meter as it actually ran that day, over the same steps: what the other control achieved
     ticks = []  # wall time of every _process_p1 call in ms: the control's own cost per meter reading, without HA's state writes and MQTT
@@ -144,9 +188,16 @@ async def replay(data: dict, mode: DistributionMode) -> dict:
         if manual is not None:
             dist.manual_power = manual[i]
 
+        # the control gets the meter of `age` s ago, between two ticks in proportion; the sums below keep the meter as it really was
+        meter.append(grid)
+        at = times[i] - age
+        j = max(bisect.bisect_right(times, at, 0, i + 1) - 1, 0)
+        k = min(j + 1, i)
+        metered = meter[j] + (meter[k] - meter[j]) * max(at - times[j], 0.0) / (times[k] - times[j] or 1.0) if age else grid
+
         dist.solar = pvs[i]  # the panels as the stabilizer sees them live
         started = time.perf_counter()
-        await dist._process_p1(int(grid), dist.power, times[i])
+        await dist._process_p1(int(metered), dist.power, times[i])
         ticks.append((time.perf_counter() - started) * 1000)
 
         # a real device answers after its measured dead time and then slews; LAG_ENABLED False is the old optimistic bound
@@ -161,19 +212,17 @@ async def replay(data: dict, mode: DistributionMode) -> dict:
             if not device.kwh:  # no pack: the panels run straight through, the recording is what it delivered
                 device.power_actual = data["power"][key][i]
                 continue
-            # the device applies its commands in order: a stop after STOP_S, a setpoint after SETPOINT_S; from standstill the inverter first has to start
-            while device.queue and now >= device.queue[0][0] + (STOP_S if device.queue[0][1] == 0 else SETPOINT_S):
+            # the device applies its commands in order: a stop after STOP_S, a setpoint after its own time; from standstill the inverter first has to start
+            # it moves to each setpoint from the moment that one landed, inside the tick, and no further back than this tick
+            while device.queue and now >= (landed := device.queue[0][0] + (STOP_S if device.queue[0][1] == 0 else device.setpoint_s)):
+                device.follow(landed, now - step)
                 accepted, target = device.queue.pop(0)
                 if device.applied == 0 and target != 0:
-                    device.flow_at = accepted + START_S
+                    device.flow_at = accepted + device.start_s
                 device.applied = target
-            # the power: a stop lands at once, otherwise it moves toward the setpoint at RAMP_W_S once the inverter runs
-            if device.applied == 0:
-                device.power_actual = 0
-            elif now >= device.flow_at:
-                move = RAMP_W_S * step
-                delta = device.applied - device.power_actual
-                device.power_actual = device.applied if abs(delta) <= move else device.power_actual + (move if delta > 0 else -move)
+            device.follow(now, now - step)
+            if device.believed:
+                device.report(now)
             # the state follows the report like the driver: ACTIVE once the power is within 40 W of the setpoint
             if device.state == DeviceState.SENT and abs(device.power_actual - device.power_setpoint) <= 40:
                 device.state = DeviceState.ACTIVE

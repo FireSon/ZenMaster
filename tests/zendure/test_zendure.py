@@ -1144,8 +1144,9 @@ def test_a_device_that_followed_its_setpoint_counts_as_it_reports(monkeypatch) -
     asyncio.run(scenario())
 
 
-def test_a_jump_from_rest_teaches_the_wait_and_the_rate(monkeypatch) -> None:
-    # a slow device: it starts 2 s after the setpoint and moves 75 W/s, read every 0.25 s; wait and rate of that direction move towards it, the other direction stays
+def test_a_jump_from_rest_teaches_the_rate_and_the_wait_stays_as_set(monkeypatch) -> None:
+    # a slow device: it starts 2 s after the setpoint and moves 75 W/s, read every 0.25 s; the rate of that direction moves towards it, the other direction stays;
+    # the wait is what the meter shows and is set per device: the device's own report, which can come later, does not move it
     async def scenario() -> None:
         d = make_device()
         d.unload()
@@ -1158,7 +1159,9 @@ def test_a_jump_from_rest_teaches_the_wait_and_the_rate(monkeypatch) -> None:
             d.update_properties({"properties": {"outputHomePower": int(max(300, min(700, 300 + 75 * (at - 1002.0))))}}, at)
         assert d._jump is None
         assert 190 < d.ramp[True] < 215 and d.ramp[False] == zendure_module.RAMP_W_S
-        assert 1.4 < d.ramp_wait[True] < 1.6 and d.ramp_wait[False] == zendure_module.RAMP_WAIT_S
+        assert d.ramp_wait == [zendure_module.RAMP_WAIT_S, zendure_module.RAMP_WAIT_S]
+        d.entities["meter_wait"].update_value(1.65)
+        assert d.ramp_wait == [1.65, 1.65]
 
     asyncio.run(scenario())
 

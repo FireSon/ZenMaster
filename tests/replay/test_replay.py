@@ -25,15 +25,15 @@ from replay import replay
 # entries with a soc are control-off scenario windows (bare unpolluted P1: two silent-fleet nights and the 08-13
 # cooking hour with only a slow drain left) where every pack starts at that level.
 BENCHMARKS = {
-    "em-0824-clean.json": {"total_wh": 1136, "median": 93, "p90": 1112, "within100": 51.8},
-    "local-0813-cook.json": {"soc": 50.0, "total_wh": 64, "median": 12, "p90": 147, "within100": 84.4},
-    "local-0813.json": {"total_wh": 725, "median": 38, "p90": 399, "within100": 66.0},
-    "local-0814-night.json": {"soc": 50.0, "total_wh": 21, "median": 6, "p90": 17, "within100": 98.8},
-    "local-0815-night.json": {"soc": 50.0, "total_wh": 14, "median": 5, "p90": 13, "within100": 99.7},
-    "prod-0807.json": {"total_wh": 402, "median": 23, "p90": 192, "within100": 80.2},
-    "prod-0808.json": {"total_wh": 144, "median": 24, "p90": 110, "within100": 87.8},
-    "prod-0809.json": {"total_wh": 8845, "median": 797, "p90": 7350, "within100": 31.6},
-    "prod-0810.json": {"total_wh": 2229, "median": 45, "p90": 1563, "within100": 62.6},
+    "em-0824-clean.json": {"total_wh": 1162, "median": 95, "p90": 1146, "within100": 51.4},
+    "local-0813-cook.json": {"soc": 50.0, "total_wh": 69, "median": 12, "p90": 147, "within100": 85.1},
+    "local-0813.json": {"total_wh": 727, "median": 38, "p90": 399, "within100": 65.7},
+    "local-0814-night.json": {"soc": 50.0, "total_wh": 20, "median": 6, "p90": 18, "within100": 98.9},
+    "local-0815-night.json": {"soc": 50.0, "total_wh": 14, "median": 5, "p90": 12, "within100": 99.6},
+    "prod-0807.json": {"total_wh": 412, "median": 23, "p90": 193, "within100": 80.1},
+    "prod-0808.json": {"total_wh": 145, "median": 24, "p90": 112, "within100": 88.6},
+    "prod-0809.json": {"total_wh": 8860, "median": 801, "p90": 7350, "within100": 30.6},
+    "prod-0810.json": {"total_wh": 2377, "median": 47, "p90": 1634, "within100": 62.8},
 }
 
 
