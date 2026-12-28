@@ -52,9 +52,9 @@ METER_S = 1.0  # s of battery power one meter message covers: the second before 
 LINE_STEP_S = 0.1  # s between two points of the calculated power
 LINE_KEEP_S = 3.0  # s of calculated power that is kept, and the longest gap that is filled in
 RAMP_W_S = 240.0  # W/s a battery moves to a new setpoint until it has measured its own (SF2400, 24-12-2026)
-RAMP_WAIT_S = 1.35  # s between sending a setpoint and the first movement, until measured
-RAMP_LIMITS = ((30.0, 2000.0), (0.3, 4.0))  # what a measured rate (W/s) and wait (s) are kept within
-RAMP_LEARN = 0.2  # share of a new measurement in the learned rate and wait
+RAMP_WAIT_S = 1.35  # s between sending a setpoint and the first movement on the meter, until set for the device (SF2400, 24-12-2026)
+RAMP_LIMITS = ((30.0, 2000.0), (0.3, 4.0))  # what a measured rate (W/s) and a set wait (s) are kept within
+RAMP_LEARN = 0.2  # share of a new measurement in the learned rate
 RAMP_JUMP_W = 100  # W: a jump from rest of at least this size is measured
 RAMP_MOVED_W = 15  # W away from where it started: the device has begun to move
 CALIBRATE_DAYS = 30  # days without 100 % from which the device is charged on to 100 % above CALIBRATE_SOC
@@ -113,6 +113,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self._jump: tuple[float, int, int, float, int] | None = None  # a jump from rest being measured: sent, from, to, first movement seen at, watts then
         self.ramp = [RAMP_W_S, RAMP_W_S]  # W/s the device moves, down and up
         self.ramp_wait = [RAMP_WAIT_S, RAMP_WAIT_S]  # s before it moves, down and up
+        self.entities["meter_wait"].update_value(RAMP_WAIT_S)
         self._own_broker_set = False  # a zenSDK 3 device reachable over HTTP is moved to the own broker once per run
         self.mqtt: mqtt.Client | None = None
         self.batteries: dict[str, ZendureBattery] = {}
@@ -146,6 +147,15 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         if (not rounds or self.state == DeviceState.OFFLINE) and ((quarters := (time.time() - self.state_since) // 900) <= 4 or quarters % 4 == 0):
             line = next((f.f_lineno for f in self.device_task.get_stack()), "ended")
             EVENT.info("%s %s: %s rounds, loop at %s, ip %s", self.title, self.state.name.lower(), rounds, line, self.ip)
+
+    @property
+    def meter_wait(self) -> float:
+        return self.ramp_wait[True]
+
+    @meter_wait.setter
+    def meter_wait(self, seconds: float) -> None:
+        # set in HA or restored: what the meter shows of this device starts this long after a setpoint; its own report can come later than that
+        self.ramp_wait = [float(seconds), float(seconds)]
 
     @property
     def charge_max_power(self) -> int:
@@ -227,6 +237,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         HaNumber(self, "output_limit", "outputLimit", uom="W", minimum=0, maximum=800, mode=NumberMode.SLIDER)
         HaNumber(self, "input_limit", "inputLimit", uom="W", minimum=0, maximum=800, mode=NumberMode.SLIDER)
         HaNumber(self, "charge_max_power", uom="W", minimum=0, maximum=800, mode=NumberMode.SLIDER, restore=True)
+        HaNumber(self, "meter_wait", uom="s", minimum=RAMP_LIMITS[1][0], maximum=RAMP_LIMITS[1][1], step=0.05, restore=True, on_changed=lambda _entity, _value: None)  # the integration's own: nothing goes to the device
         HaNumber(self, "individual", uom="W", minimum=-10000, maximum=10000, on_changed=lambda _entity, _value: None)  # the setpoint of the individual mode, the integration's own: nothing goes to the device; power() holds it to the rated power
 
         HaSensor(self, "home_input", "gridInputPower", uom="W", device_class="power", state_class="measurement", aggr=True)
@@ -468,14 +479,13 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         if self.connection != ConnectionType.ZENSDK:
             return
 
-        # the first movement after a jump from rest gives the wait, the stretch from there to the setpoint gives the rate
+        # the stretch from the first movement after a jump from rest to the setpoint gives the rate; the wait is set per device, as the meter shows it
         if self._jump:
             sent, start, target, first_at, first = self._jump
             up, moved = target > start, abs(self.power_actual - start)
             if now - sent > POLL_FAST_MAX_S:
                 self._jump = None
             elif not first_at and moved > RAMP_MOVED_W:
-                self.learn(self.ramp_wait, up, now - moved / self.ramp[up] - sent, RAMP_LIMITS[1])
                 self._jump = (sent, start, target, now, self.power_actual)
             elif first_at and abs(target - self.power_actual) < 0.1 * abs(target - start):
                 if abs(self.power_actual - first) >= RAMP_JUMP_W / 2:
