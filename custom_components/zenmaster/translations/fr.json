@@ -563,6 +563,9 @@
       "power_rating": {
         "name": "Puissance nominale"
       },
+      "daily_duration": {
+        "name": "Durée par jour"
+      },
       "cycle_duration_slots": {
         "name": "Durée du cycle"
       },
@@ -926,6 +929,10 @@
       "power_rating": {
         "name": "Puissance nominale",
         "description": "Puissance d'un cycle en kW, utilisée tant qu'aucun profil n'a été appris de l'historique."
+      },
+      "daily_duration": {
+        "name": "Durée par jour",
+        "description": "Durée pendant laquelle la prise est allumée chaque jour, en un seul bloc aux heures les moins chères ; ensuite elle s'éteint. 0 : seul ce que vous armez fonctionne. Indiquez aussi la puissance nominale."
       },
       "cycle_duration_slots": {
         "name": "Durée du cycle",

@@ -515,6 +515,9 @@
       "power_rating": {
         "name": "Power rating"
       },
+      "daily_duration": {
+        "name": "Hours per day"
+      },
       "cycle_duration_slots": {
         "name": "Cycle duration"
       },
@@ -765,6 +768,10 @@
       "power_rating": {
         "name": "Power rating",
         "description": "Power of a cycle in kW, used until a profile has been learned from history."
+      },
+      "daily_duration": {
+        "name": "Hours per day",
+        "description": "How long the plug is on every day, in one block in the cheapest hours; then it goes off. 0: only what you arm runs. Fill in the power rating as well."
       },
       "cycle_duration_slots": {
         "name": "Cycle duration",

@@ -563,6 +563,9 @@
       "power_rating": {
         "name": "Moc znamionowa"
       },
+      "daily_duration": {
+        "name": "Czas na dobę"
+      },
       "cycle_duration_slots": {
         "name": "Czas trwania cyklu"
       },
@@ -926,6 +929,10 @@
       "power_rating": {
         "name": "Moc znamionowa",
         "description": "Moc cyklu w kW, używana do czasu nauczenia profilu z historii."
+      },
+      "daily_duration": {
+        "name": "Czas na dobę",
+        "description": "Jak długo wtyczka jest włączona każdego dnia, w jednym bloku w najtańszych godzinach; potem się wyłącza. 0: działa tylko to, co uzbroisz. Podaj też moc znamionową."
       },
       "cycle_duration_slots": {
         "name": "Czas trwania cyklu",

@@ -563,6 +563,9 @@
       "power_rating": {
         "name": "Nennleistung"
       },
+      "daily_duration": {
+        "name": "Dauer pro Tag"
+      },
       "cycle_duration_slots": {
         "name": "Zyklusdauer"
       },
@@ -926,6 +929,10 @@
       "power_rating": {
         "name": "Nennleistung",
         "description": "Leistung eines Zyklus in kW, verwendet, bis ein Profil aus dem Verlauf gelernt wurde."
+      },
+      "daily_duration": {
+        "name": "Dauer pro Tag",
+        "description": "Wie lange der Stecker jeden Tag eingeschaltet ist, in einem Block in den günstigsten Stunden; danach geht er aus. 0: nur was du bereitstellst, läuft. Trage auch die Nennleistung ein."
       },
       "cycle_duration_slots": {
         "name": "Zyklusdauer",
