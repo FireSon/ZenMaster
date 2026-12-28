@@ -177,3 +177,16 @@ def test_the_panel_gets_only_the_log_lines_it_does_not_have() -> None:
     websocket.ws_get_log(hass, connection, {"id": 2, "after": 2})
     assert [[line["msg"] for line in r["lines"]] for r in connection.results] == [["line 0", "line 1", "line 2"], ["line 2"]]
     logging.getLogger("custom_components.zenmaster").removeHandler(coord.log)
+
+
+def test_an_electric_boiler_needs_its_switch() -> None:
+    async def scenario() -> None:
+        coord, entry = _coord()
+        coord.resync = lambda changed=False: asyncio.sleep(0)
+        connection, hass = Connection(), types.SimpleNamespace(data={DOMAIN: {"entry": coord}}, config_entries=coord.hass.config_entries)
+        for data, ok in (({"power_entity": "sensor.boiler"}, False), ({"boiler_switch": "switch.boiler"}, True)):
+            await websocket.ws_subentry_add(hass, connection, {"id": 1, "subentry_type": "boiler_electric", "title": "Boiler", "data": data})
+            assert connection.results[-1]["ok"] is ok and len(_devices(entry)) == ok
+        assert connection.results[0]["errors"] == ["switch_missing"]
+
+    asyncio.run(scenario())

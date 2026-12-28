@@ -828,7 +828,7 @@
       },
       "boiler_switch": {
         "name": "Schakelaar",
-        "description": "Schakelaar die aan gaat bij een vulling en uit als de tank op temperatuur is."
+        "description": "Schakelaar die aan gaat om te verwarmen en daarna weer uit."
       },
       "sg_switch1": {
         "name": "SG Ready-contact 1",
@@ -932,7 +932,7 @@
       },
       "daily_duration": {
         "name": "Duur per dag",
-        "description": "Hoe lang de stekker elke dag aan gaat, in één blok in de goedkoopste uren; daarna gaat hij uit. 0: alleen wat je klaarzet draait. Vul ook het vermogen in."
+        "description": "Hoe lang de boiler elke dag mag verwarmen, in één blok in de goedkoopste uren. Is het water eerder warm, dan stopt zijn eigen thermostaat. 0: de schakelaar blijft aan."
       },
       "cycle_duration_slots": {
         "name": "Cyclusduur",
@@ -1412,6 +1412,7 @@
       "error": {
         "device_exists": "Dit apparaat is al toegevoegd",
         "sn_missing": "Vul het serienummer in",
+        "switch_missing": "Kies de schakelaar van de boiler",
         "unknown_product": "Onbekend model",
         "cannot_connect": "Geen antwoord op dit adres",
         "invalid_auth": "Gebruikersnaam of wachtwoord klopt niet"

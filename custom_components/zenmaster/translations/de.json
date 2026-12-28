@@ -828,7 +828,7 @@
       },
       "boiler_switch": {
         "name": "Schalter",
-        "description": "Schalter, der bei einer Füllung einschaltet und ausschaltet, wenn der Speicher die Temperatur erreicht hat."
+        "description": "Schalter, der zum Heizen einschaltet und danach wieder ausschaltet."
       },
       "sg_switch1": {
         "name": "SG-Ready-Kontakt 1",
@@ -932,7 +932,7 @@
       },
       "daily_duration": {
         "name": "Dauer pro Tag",
-        "description": "Wie lange der Stecker jeden Tag eingeschaltet ist, in einem Block in den günstigsten Stunden; danach geht er aus. 0: nur was du bereitstellst, läuft. Trage auch die Nennleistung ein."
+        "description": "Wie lange der Boiler jeden Tag heizen darf, in einem Block in den günstigsten Stunden. Ist das Wasser früher warm, stoppt ihn sein eigener Thermostat. 0: der Schalter bleibt an."
       },
       "cycle_duration_slots": {
         "name": "Zyklusdauer",
@@ -1412,6 +1412,7 @@
       "error": {
         "device_exists": "Dieses Gerät ist bereits hinzugefügt",
         "sn_missing": "Bitte die Seriennummer eingeben",
+        "switch_missing": "Bitte den Schalter des Boilers wählen",
         "unknown_product": "Unbekanntes Modell",
         "cannot_connect": "Keine Antwort unter dieser Adresse",
         "invalid_auth": "Benutzername oder Passwort falsch"

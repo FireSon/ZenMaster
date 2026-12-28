@@ -43,16 +43,6 @@ When the appliance offers a duration sensor (device class duration, unit d, h, m
 
 A deadline that cannot be met any more starts the cycle at once. An armed cycle that still draws no power after its deadline, and at least one cycle length after the arming, is let go: the status goes to `aborted` and the program counts as declined. This happens, for example, when the appliance is offline and its start button cannot be pressed.
 
-### A daily run
-
-A load on a smart plug that has to run every day, such as a boiler without a temperature sensor, gets **Hours per day** (`daily_duration`, in steps of a quarter of an hour). At 0, the default, nothing changes. Above 0:
-
-1. The first planning run of a day arms it. It is placed as one block in the cheapest window that finishes before midnight, or by the latest start time when that is set.
-2. The plug goes on at the start of the block and off after the set hours, also when the thermostat of the load stopped earlier. The start is kept across a restart of Home Assistant.
-3. The set hours win over the learned duration. The learned power is still used; until it is learned the plan needs the power rating, without it the block never starts.
-
-A plug you switch on by hand counts as the run of that day and also goes off after the set hours. A run you skip or stop comes back the next day. ZenMaster does not know the temperature of the water, so it does not guard against legionella.
-
 ### A declined program
 
 With pause/resume and remote start the appliance's own status arms the cycle. A program you stop or skip, or one that was let go at its deadline, is declined: it is not armed again while the appliance stays in that waiting state. The declining ends when the status changes to something else (remote start off, the pause over) or when you arm it by hand; `unavailable` and `unknown` leave it as it is. It survives a restart of Home Assistant.

@@ -828,7 +828,7 @@
       },
       "boiler_switch": {
         "name": "Interrupteur",
-        "description": "Interrupteur qui s'allume pour un remplissage et s'éteint quand le ballon a atteint sa température."
+        "description": "Interrupteur qui s'allume pour chauffer et s'éteint ensuite."
       },
       "sg_switch1": {
         "name": "Contact SG Ready 1",
@@ -932,7 +932,7 @@
       },
       "daily_duration": {
         "name": "Durée par jour",
-        "description": "Durée pendant laquelle la prise est allumée chaque jour, en un seul bloc aux heures les moins chères ; ensuite elle s'éteint. 0 : seul ce que vous armez fonctionne. Indiquez aussi la puissance nominale."
+        "description": "Durée pendant laquelle le ballon peut chauffer chaque jour, en un bloc aux heures les moins chères. Si l'eau est chaude plus tôt, son propre thermostat l'arrête. 0 : l'interrupteur reste allumé."
       },
       "cycle_duration_slots": {
         "name": "Durée du cycle",
@@ -1412,6 +1412,7 @@
       "error": {
         "device_exists": "Cet appareil est déjà ajouté",
         "sn_missing": "Saisissez le numéro de série",
+        "switch_missing": "Choisissez l'interrupteur du ballon",
         "unknown_product": "Modèle inconnu",
         "cannot_connect": "Aucune réponse à cette adresse",
         "invalid_auth": "Nom d'utilisateur ou mot de passe incorrect"
