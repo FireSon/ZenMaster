@@ -648,8 +648,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
 
             # get the properties; an answer with data puts the device on zenSDK, also one that came in over the broker; an empty one leaves it to the timeout
             if read:
-                async with session.get(f"http://{self.ip}/properties/report", headers=HTTP_HEADER, timeout=HTTP_TIMEOUT) as response:
-                    payload = json.loads(await response.text())
+                payload = await self._report(session)
                 self._silent = 0
                 self.update_properties(payload, now := time.time())
                 if self._msg_update == now:
@@ -665,6 +664,15 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                 if self._silent >= OFFLINE_POLLS:
                     self._silent = 0
                     self._connected(ConnectionType.OFFLINE)
+
+    async def _report(self, session: Any) -> dict:
+        # the report of the device at our address; another serial there means the address went to that device: its report is not ours, and mDNS is asked where this one is
+        async with session.get(f"http://{self.ip}/properties/report", headers=HTTP_HEADER, timeout=HTTP_TIMEOUT) as response:
+            report = json.loads(await response.text())
+        if report.get("sn", self.sn) != self.sn:
+            await self.driver.find_address(self)
+            raise ValueError("the report at this address is of another device")
+        return report
 
     def _connected(self, kind: ConnectionType) -> None:
         # the connection a round ended on; a change is an event
@@ -694,8 +702,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         if self.ip:
             try:
                 session = async_get_clientsession(self.hass)
-                async with session.get(f"http://{self.ip}/properties/report", headers=HTTP_HEADER, timeout=HTTP_TIMEOUT) as response:
-                    self.update_properties(json.loads(await response.text()), now := time.time())
+                self.update_properties(await self._report(session), now := time.time())
                 # an empty reply is no recovery
                 if self._msg_update == now:
                     self._connected(ConnectionType.ZENSDK)
