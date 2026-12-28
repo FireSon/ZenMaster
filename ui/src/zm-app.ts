@@ -94,7 +94,8 @@ export class ZmApp extends LitElement {
   private _onOutside = (e: Event) => {
     if (this._pop && !e.composedPath().some((n) => (n as Element).classList?.contains('zt'))) this._pop = '';
   };
-  private _tap = (id: string) => () => { this._pop = this._pop === id ? '' : id; };
+  // a tap inside the popup itself leaves it open
+  private _tap = (id: string) => (e: Event) => { if (!(e.target as Element).closest('.zpop')) this._pop = this._pop === id ? '' : id; };
 
   // a dynamic price provider turns the solver on; without one the planning is hidden and the fleet, the solar groups and the settings stay
   private get _solver(): boolean { return (this._config?.price?.provider ?? 'none') !== 'none'; }
@@ -295,6 +296,7 @@ export class ZmApp extends LitElement {
         .kpi .v.n { min-width: 0; }
         .zt .zpop { display: none; position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); transform: none; width: auto; max-width: none; max-height: 62vh; overflow-y: auto; z-index: 70; }
         .zt.open .zpop { display: block; }
+        .sum .sr b { white-space: normal; text-align: right; }
         .zt:not(.open) .zpop { display: none; }
         .menu { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; margin-right: -6px; padding: 0; border: none; background: none; color: var(--zm-text-dim); cursor: pointer; }
       }
