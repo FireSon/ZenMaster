@@ -59,7 +59,7 @@ You pick the P1 meter as a device on the **Settings** tab. ZenMaster reads every
 
 - **Phase.** A meter names its phases with `phase_1`, `phase1`, `_l1`, `fase_1`, `power1`, `grid_a_power` or `a_act_power`, numbered 1/2/3, a/b/c or one/two/three. A way of naming counts only when all three phases occur. A key without a phase is the grid total.
 - **Direction.** `produc` or `returned` in the key is export; `consum`, `delivered` or `verbruik` is import. When the meter also has a net total, the import and export totals are not used.
-- **Not a reading.** Entities with `demand`, `peak`, `average`, `min_power`, `max_power`, `threshold`, `battery`, `solar` or `inverter` in the key are skipped, such as the capacity tariff.
+- **Not a reading.** Entities with `demand`, `peak`, `average`, `min_power`, `max_power`, `threshold`, `battery`, `solar`, `inverter` or `system_output` in the key are skipped, such as the capacity tariff.
 - **Own rules** apply to DSMR, Tibber, YouLess, Anker Solix, Enphase Envoy, SMA, SolarEdge (a magnitude with a separate direction) and Huawei Solar (export positive).
 - **One total.** The grid total is one net entity, or one consumed and produced pair. When the meter gives anything else, ZenMaster does not regulate and a notification lists the entities it found.
 - **P1 source.** The setting next to the meter. `auto` derives the total as described here. With `total` you pick the net sensor yourself (positive is import), with `consumed + produced` the two sensors. A net sensor that is positive on export goes under produced alone. The phases still come from the device.
