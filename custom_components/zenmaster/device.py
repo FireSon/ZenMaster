@@ -175,10 +175,12 @@ class DistributionDevice(EntityDevice):
 
     def set_state(self, state: DeviceState) -> None:
         if state != self.state:
-            if self.on_invalidate and (self.state <= DeviceState.EXTERNAL or state <= DeviceState.EXTERNAL):
-                self.on_invalidate()
+            # the fleet is recalculated on the new state, when the device joined or left the regulation
+            invalidate = self.on_invalidate and (self.state <= DeviceState.EXTERNAL or state <= DeviceState.EXTERNAL)
             self.state = state
             self.state_since = time.time()
+            if invalidate:
+                self.on_invalidate()
 
     def new_setpoint(self, watts: int) -> bool:
         # False inside the dead band; else the setpoint is published, so the recorder holds the command side too, and the caller sends it
