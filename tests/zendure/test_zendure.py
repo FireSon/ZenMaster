@@ -20,7 +20,7 @@ from custom_components.zenmaster.device import DeviceState
 from custom_components.zenmaster.sensor import HaSensor
 from custom_components.zenmaster.zendure.battery import ZendureBattery
 from custom_components.zenmaster.zendure.device import Command, ConnectionType
-from custom_components.zenmaster.zendure.solarflow import ZendureHyper, ZendureSolarFlow, _limits
+from custom_components.zenmaster.zendure.solarflow import ZendureHub, ZendureHyper, ZendureLegacy, ZendureSolarFlow, _limits
 from custom_components.zenmaster.zendure.driver import ZendureDriver
 from custom_components.zenmaster.distribution import Distribution
 from custom_components.zenmaster.const import DistributionMode
@@ -1403,5 +1403,67 @@ def test_a_stream_of_commands_does_not_hold_off_the_reading(monkeypatch) -> None
             await asyncio.sleep(0.5)
         assert session.gets > reads and d._silent == 0
         d.unload()
+
+    asyncio.run(scenario())
+
+
+def test_the_answer_to_a_read_by_name_is_handled_like_a_report() -> None:
+    # the two powers come in on properties/read/reply; the echo of getAll makes no entity
+    async def scenario() -> None:
+        d = make_broker_device(3)
+        d.driver.devices[d.sn] = d
+        d.driver._on_device_message(None, ConnectionType.LOCAL, "/gDa3tb/simdev/properties/read/reply", "gDa3tb", "simdev", "properties/read/reply", {"properties": {"outputHomePower": 450, "gridInputPower": 0, "getAll": 1}})
+        assert d.power_actual == 450 and d.entities["getAll"] is None
+        d.unload()
+
+    asyncio.run(scenario())
+
+
+def test_an_ace_gives_the_hub_a_negative_charge_path() -> None:
+    # the ACE's charge power becomes the Hub's charge side: negative, so its floor keeps the direction of charging
+    async def scenario() -> None:
+        hub, ace = make_device("Hub 2000", ZendureHub), make_device("Ace 1500", ZendureLegacy)
+        ace.allow_control = False
+        ace.driver = SimpleNamespace(devices={"HUB1": hub}, distribution=SimpleNamespace(devices=[]))
+        ace.update_properties({"bindSn": "HUB1"}, time.time())
+        assert hub.ace is ace
+        assert hub.power_profile[1].power == -ace.charge_max_power and hub.power_profile[1].floor < 0
+        hub.unload()
+        ace.unload()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("product", "sn", "model", "kwh"), [("solarFlow800", "BO1X12345678", "AB1000S", 0.96), ("SolarFlow 4000 Mix AC+", "FO4X12345678", "AB3000", 2.88)])
+def test_a_pack_known_by_its_serial_is_created_without_pack_type(product: str, sn: str, model: str, kwh: float) -> None:
+    # only the B serial under an SF4000 or SF3000 Mix waits; elsewhere the serial alone tells the model
+    async def scenario() -> None:
+        d = make_device(product)
+        d.on_invalidate = lambda: None  # the distribution sets it in a running integration
+        d.update_properties({"packData": [{"sn": sn, "socLevel": 40}]}, time.time())
+        assert (d.batteries[sn].model, d.kwh) == (model, kwh)
+        d.unload()
+        ZendureBattery._registry.clear()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("mode", "kwh", "soc", "soc_limit", "asked"), [
+    (DistributionMode.SMART, 5.76, 50.0, 0, 300),  # room in the pack: the bypass follows our own setpoint
+    (DistributionMode.SMART, 5.76, 50.0, 1, 390),  # full by the device's own verdict: the solar flows on its own, the setpoint goes on top
+    (DistributionMode.SMART, 5.76, 90.0, 0, 390),  # full by soc_max, for a device that does not report the verdict
+    (DistributionMode.SMART, 0.0, 50.0, 0, 390),  # no pack, the same
+    (DistributionMode.SMART_PASSTHROUGH, 5.76, 50.0, 0, 300),
+    (DistributionMode.INDIVIDUAL, 5.76, 50.0, 1, 300),  # the setpoint is the whole output
+    (DistributionMode.MANUAL, 5.76, 50.0, 1, 300),
+])
+def test_bypassed_solar_counts_apart_only_past_a_full_or_missing_pack(mode: DistributionMode, kwh: float, soc: float, soc_limit: int, asked: int) -> None:
+    async def scenario() -> None:
+        d = make_device()
+        d.unload()
+        d.connection = ConnectionType.LOCAL
+        d.bypass, d.solar, d.kwh, d.soc, d.soc_max, d.soc_limit = True, 90, kwh, soc, 90.0, soc_limit
+        d.power(300, mode)
+        assert d.mqtt.published[0][1]["properties"] == {"acMode": 2, "outputLimit": asked, "inputLimit": 0}
 
     asyncio.run(scenario())

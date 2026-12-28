@@ -508,6 +508,267 @@
       },
       "state": {
         "name": "Status"
+      },
+      "soc": {
+        "name": "SoC"
+      },
+      "capacity_kwh": {
+        "name": "Capacity"
+      },
+      "available_kwh": {
+        "name": "Available energy"
+      },
+      "charge_power": {
+        "name": "Charge power"
+      },
+      "charge_power_aggr": {
+        "name": "Charged energy"
+      },
+      "discharge_power": {
+        "name": "Discharge power"
+      },
+      "discharge_power_aggr": {
+        "name": "Discharged energy"
+      },
+      "house_load": {
+        "name": "House load"
+      },
+      "house_load_aggr": {
+        "name": "House energy"
+      },
+      "house_solar": {
+        "name": "House solar"
+      },
+      "house_solar_aggr": {
+        "name": "Solar energy"
+      },
+      "grid_import": {
+        "name": "Grid import"
+      },
+      "grid_import_aggr": {
+        "name": "Grid import energy"
+      },
+      "grid_l1": {
+        "name": "Grid power L1"
+      },
+      "grid_l2": {
+        "name": "Grid power L2"
+      },
+      "grid_l3": {
+        "name": "Grid power L3"
+      },
+      "grid_export": {
+        "name": "Grid export"
+      },
+      "grid_export_aggr": {
+        "name": "Grid export energy"
+      },
+      "next_calibration": {
+        "name": "Next calibration"
+      },
+      "soc_limit": {
+        "name": "SoC limit state"
+      },
+      "home_input": {
+        "name": "Home input power"
+      },
+      "home_input_aggr": {
+        "name": "Home input energy"
+      },
+      "home_output": {
+        "name": "Home output power"
+      },
+      "home_output_aggr": {
+        "name": "Home output energy"
+      },
+      "battery_input": {
+        "name": "Battery charge power"
+      },
+      "battery_input_aggr": {
+        "name": "Battery charged energy"
+      },
+      "battery_output": {
+        "name": "Battery discharge power"
+      },
+      "battery_output_aggr": {
+        "name": "Battery discharged energy"
+      },
+      "temp": {
+        "name": "Device temperature"
+      },
+      "power_max": {
+        "name": "Maximum inverter power"
+      },
+      "power_setpoint": {
+        "name": "Power setpoint"
+      },
+      "kwh": {
+        "name": "Battery capacity"
+      },
+      "rte": {
+        "name": "Round-trip efficiency"
+      },
+      "ac_firmware_version": {
+        "name": "AC firmware"
+      },
+      "ac_hardware_version": {
+        "name": "AC hardware"
+      },
+      "ac_output_power": {
+        "name": "AC output power"
+      },
+      "battery_electric": {
+        "name": "Battery electric power"
+      },
+      "bat_volt": {
+        "name": "Battery voltage"
+      },
+      "bms_firmware_version": {
+        "name": "BMS firmware"
+      },
+      "bms_hardware_version": {
+        "name": "BMS hardware"
+      },
+      "dc_firmware_version": {
+        "name": "DC firmware"
+      },
+      "dc_hardware_version": {
+        "name": "DC hardware"
+      },
+      "dc_output_power": {
+        "name": "DC output power"
+      },
+      "dsp_version": {
+        "name": "DSP firmware"
+      },
+      "energy_power": {
+        "name": "Energy power"
+      },
+      "grid_off_power": {
+        "name": "Off-grid power"
+      },
+      "grid_off_power_aggr": {
+        "name": "Off-grid energy"
+      },
+      "grid_power": {
+        "name": "Grid power"
+      },
+      "grid_power_aggr": {
+        "name": "Grid energy"
+      },
+      "master_firmware_version": {
+        "name": "Master firmware"
+      },
+      "masterhaer_version": {
+        "name": "Hardware version"
+      },
+      "master_hardware_version": {
+        "name": "Master hardware"
+      },
+      "master_soft_version": {
+        "name": "Master software"
+      },
+      "mppt_firmware_version": {
+        "name": "MPPT firmware"
+      },
+      "rssi": {
+        "name": "Wi-Fi signal strength"
+      },
+      "soft_version": {
+        "name": "Firmware"
+      },
+      "soh": {
+        "name": "SoH"
+      },
+      "solar": {
+        "name": "Solar power"
+      },
+      "solar_aggr": {
+        "name": "Solar energy"
+      },
+      "solar_power1": {
+        "name": "PV1 solar power"
+      },
+      "solar_power2": {
+        "name": "PV2 solar power"
+      },
+      "solar_power3": {
+        "name": "PV3 solar power"
+      },
+      "solar_power4": {
+        "name": "PV4 solar power"
+      },
+      "solar_power5": {
+        "name": "PV5 solar power"
+      },
+      "solar_power6": {
+        "name": "PV6 solar power"
+      },
+      "total_battery_volt": {
+        "name": "Total battery voltage"
+      },
+      "volt_wakeup": {
+        "name": "Wake-up voltage"
+      },
+      "total_power": {
+        "name": "Total power"
+      },
+      "total_import": {
+        "name": "Total import"
+      },
+      "total_export": {
+        "name": "Total export"
+      },
+      "phase1_power": {
+        "name": "Phase 1 power"
+      },
+      "phase1_current": {
+        "name": "Phase 1 current"
+      },
+      "phase1_voltage": {
+        "name": "Phase 1 voltage"
+      },
+      "phase2_power": {
+        "name": "Phase 2 power"
+      },
+      "phase2_current": {
+        "name": "Phase 2 current"
+      },
+      "phase2_voltage": {
+        "name": "Phase 2 voltage"
+      },
+      "phase3_power": {
+        "name": "Phase 3 power"
+      },
+      "phase3_current": {
+        "name": "Phase 3 current"
+      },
+      "phase3_voltage": {
+        "name": "Phase 3 voltage"
+      },
+      "pack_state": {
+        "name": "Battery state"
+      },
+      "power": {
+        "name": "Power"
+      },
+      "max_temp": {
+        "name": "Highest cell temperature"
+      },
+      "total_vol": {
+        "name": "Total voltage"
+      },
+      "batcur": {
+        "name": "Battery current"
+      },
+      "max_vol": {
+        "name": "Highest cell voltage"
+      },
+      "min_vol": {
+        "name": "Lowest cell voltage"
+      },
+      "surplus": {
+        "name": "Surplus"
       }
     },
     "select": {
@@ -535,6 +796,37 @@
       },
       "sensor_height": {
         "name": "Sensor height"
+      },
+      "auto_heat": {
+        "name": "Auto battery heating",
+        "state": {
+          "off": "Off",
+          "on": "On"
+        }
+      },
+      "fan_speed": {
+        "name": "Fan speed",
+        "state": {
+          "auto": "Auto",
+          "normal": "Normal",
+          "fast": "Fast"
+        }
+      },
+      "grid_off_mode": {
+        "name": "Off-grid mode",
+        "state": {
+          "normal": "Normal",
+          "eco": "Economic",
+          "off": "Off"
+        }
+      },
+      "grid_reverse": {
+        "name": "Energy export",
+        "state": {
+          "disabled": "Disabled",
+          "allow": "Allowed",
+          "forbidden": "Forbidden"
+        }
       }
     },
     "switch": {
@@ -549,6 +841,21 @@
       },
       "allow_export": {
         "name": "Battery export"
+      },
+      "auto_recover": {
+        "name": "Bypass mode reset"
+      },
+      "buzzer_switch": {
+        "name": "Buzzer"
+      },
+      "fan_switch": {
+        "name": "Fan"
+      },
+      "fanmode": {
+        "name": "Smart fan"
+      },
+      "lamp_switch": {
+        "name": "LED"
       }
     },
     "time": {
@@ -622,6 +929,33 @@
       },
       "headroom": {
         "name": "Room above setpoint"
+      },
+      "manual_power": {
+        "name": "Manual power"
+      },
+      "setpoint_correction": {
+        "name": "Setpoint correction"
+      },
+      "soc_min": {
+        "name": "Minimum SoC"
+      },
+      "soc_max": {
+        "name": "Maximum SoC"
+      },
+      "output_limit": {
+        "name": "Output limit"
+      },
+      "input_limit": {
+        "name": "Input limit"
+      },
+      "charge_max_power": {
+        "name": "Maximum charge power"
+      },
+      "individual": {
+        "name": "Individual setpoint"
+      },
+      "meter_wait": {
+        "name": "Meter wait"
       }
     },
     "button": {
@@ -659,6 +993,41 @@
     "update": {
       "firmware": {
         "name": "Firmware"
+      }
+    },
+    "binary_sensor": {
+      "bypass": {
+        "name": "Bypass"
+      },
+      "heat_state": {
+        "name": "Battery heating"
+      },
+      "hems_state": {
+        "name": "HEMS active"
+      },
+      "grid_state": {
+        "name": "Grid"
+      },
+      "ct_off": {
+        "name": "CT disconnected"
+      },
+      "local_state": {
+        "name": "Local connection"
+      },
+      "low_temperature": {
+        "name": "Low temperature"
+      },
+      "master_switch": {
+        "name": "Master switch"
+      },
+      "rest_state": {
+        "name": "Energy saving mode"
+      },
+      "reverse_state": {
+        "name": "Reverse flow"
+      },
+      "wifi_state": {
+        "name": "Wi-Fi"
       }
     }
   },
