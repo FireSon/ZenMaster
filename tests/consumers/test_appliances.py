@@ -600,3 +600,125 @@ def test_a_latest_start_time_counts_from_the_arming() -> None:
     assert d.armed is True and latest == 6
     d, latest = _later("20:00", "23:31", start_time="22:00")
     assert d.armed is False and d.declined is True and d.status.name == "aborted"
+
+
+def _daily(hours: float = 3.0, power: float = 2.0):
+    # a boiler on a plug with hours per day; run() does one planning round at a moment, with the block placed `start` quarters ahead
+    from datetime import datetime
+
+    import numpy as np
+
+    d, h = _dw()
+    d.kind, d.power_rating, d.daily_duration = "custom", power, hours
+    d.data = SimpleNamespace(id="appliance_power", data=np.zeros(204))
+    plug = SimpleNamespace(state="off", last_changed=None)
+    h.states = SimpleNamespace(get=lambda eid: plug if eid == "switch.dw" else None)
+    asked = []
+
+    def run(moment: str, start: int = 0):
+        now = datetime.fromisoformat(f"2026-08-{moment}+02:00")
+        d._last_cal = now
+        place = lambda phase, profile, latest: (asked.append((len(profile), latest)), (start, 0.0, 0))[1]
+        lp = SimpleNamespace(hass=h, price_buy=SimpleNamespace(data=[0.2] * 250), settle=12, globals={}, reasons={}, place_block=place)
+        h.turned_off.clear()
+        asyncio.run(d.entry_prerun(lp, now))
+        asyncio.run(d.entry_apply(lp))
+        for service, _ in h.turned_off:
+            plug.state, plug.last_changed = service.removeprefix("turn_"), now
+        return [service for service, _ in h.turned_off]
+
+    return d, plug, asked, run
+
+
+def test_a_daily_run_is_armed_once_a_day_and_ends_after_its_hours() -> None:
+    d, _, asked, run = _daily()
+    # the first round of the day arms it, due at midnight: twelve quarters in ninety-six
+    assert run("30T00:00:04", start=8) == [] and d.armed is True and asked[-1] == (12, 96)
+    assert run("30T02:00:04") == ["turn_on"]
+    d.on_power(2000.0, now=1000.0)
+    # the plug is on: it runs, and what is left stays in the plan as load
+    assert run("30T02:15:02") == [] and d.status.name == "running" and d.armed is False
+    assert asked[-1] == (11, 11) and list(d.data.data[12:24]) == [2.0] * 11 + [0.0]
+    # the thermostat stops it: no new cycle, the plug stays on for its hours
+    d.on_power(0.0, now=5000.0)
+    assert run("30T04:45:02") == [] and d.busy is True
+    assert run("30T05:00:02") == ["turn_off"] and d.busy is False and d.status.name == "none" and not d.data.data.any()
+    # done for today, armed again tomorrow
+    assert run("30T05:15:02") == [] and d.started_at == 0.0 and d.armed is False
+    assert run("30T23:45:02") == [] and d.armed is False
+    run("31T00:00:02", start=8)
+    assert d.armed is True
+
+
+def test_a_daily_run_ends_on_time_after_a_restart() -> None:
+    # the plug reports a new moment after a restart, the kept start still sets the end
+    from datetime import datetime
+
+    from custom_components.zenmaster.config import Config
+
+    d, _, _, run = _daily()
+    run("30T02:00:04")
+    run("30T02:15:02")
+    d.id = "boiler"
+    payload = {}
+    Config().serialize(d, "boiler", payload)
+    back, plug, _, run = _daily()
+    back.id = "boiler"
+    Config().deserialize_poly([back], "boiler", payload["boiler"])
+    assert back.started_at == d.started_at > 0 and {f.id: f for f in Appliance.CONFIG}["started_at"].hidden
+    plug.state, plug.last_changed = "on", datetime.fromisoformat("2026-08-30T04:00:00+02:00")
+    assert run("30T04:45:02") == []
+    assert run("30T05:00:02") == ["turn_off"]
+
+
+def test_a_lost_switch_off_is_asked_again() -> None:
+    d, plug, _, run = _daily(hours=0.25)
+    run("30T02:00:04")
+    run("30T02:15:02")
+    plug.state = "on"
+    assert run("30T02:30:02") == ["turn_off"]
+
+
+def test_a_daily_run_skipped_or_stopped_waits_for_tomorrow() -> None:
+    for action in ("skip", "stop"):
+        d, plug, _, run = _daily()
+        run("30T00:00:04", start=8)
+        asyncio.run(d.command(d.hass, action))
+        assert run("30T00:15:02") == [] and d.armed is False
+        run("31T00:00:02", start=8)
+        assert d.armed is True and d.declined is False
+
+
+def test_a_plug_switched_on_by_hand_is_the_daily_run() -> None:
+    # it is not cut as a witnessed start, and it goes off after its hours
+    from datetime import datetime
+
+    d, plug, _, run = _daily()
+    run("30T00:00:04", start=60)
+    plug.state, plug.last_changed = "on", datetime.fromisoformat("2026-08-30T10:00:05+02:00")
+    d.on_power(0.0, now=1000.0)
+    d.on_power(2000.0, now=10000.0)
+    assert plug.state == "on"
+    assert run("30T10:15:02") == [] and d.armed is False and d.status.name == "running"
+    assert run("30T13:00:02") == ["turn_off"]
+
+
+def test_the_hours_per_day_win_over_the_learned_duration() -> None:
+    d, *_ = _daily()
+    d._profile = [2.0, 1.5]
+    assert d.cycle() == [2.0, 1.5] + [0.0] * 10
+    d._profile = [2.0] * 20
+    assert d.cycle() == [2.0] * 12
+    # 0 hours, another switch type or hands off: the learned cycle, as before
+    for key, value in (("daily_duration", 0.0), ("switch_type", "automation"), ("manage", False)):
+        d, *_ = _daily()
+        d._profile = [2.0] * 20
+        setattr(d, key, value)
+        assert d.cycle() == [2.0] * 20 and d._daily == 0
+
+
+def test_a_daily_run_keeps_the_latest_start_time() -> None:
+    d, _, asked, run = _daily()
+    d.latest_start_time = "06:00"
+    run("30T00:00:04", start=8)
+    assert asked[-1] == (12, 36), "started by six, so finished by nine"

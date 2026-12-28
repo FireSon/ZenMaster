@@ -563,6 +563,9 @@
       "power_rating": {
         "name": "Vermogen"
       },
+      "daily_duration": {
+        "name": "Duur per dag"
+      },
       "cycle_duration_slots": {
         "name": "Cyclusduur"
       },
@@ -926,6 +929,10 @@
       "power_rating": {
         "name": "Vermogen",
         "description": "Vermogen van een cyclus in kW, gebruikt zolang er geen profiel uit de historie is geleerd."
+      },
+      "daily_duration": {
+        "name": "Duur per dag",
+        "description": "Hoe lang de stekker elke dag aan gaat, in één blok in de goedkoopste uren; daarna gaat hij uit. 0: alleen wat je klaarzet draait. Vul ook het vermogen in."
       },
       "cycle_duration_slots": {
         "name": "Cyclusduur",
