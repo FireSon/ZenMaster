@@ -135,6 +135,29 @@ def test_manage_off_takes_the_consumer_out_of_the_plan() -> None:
     assert wm.status is EntryStatus.none
 
 
+def test_an_electric_boiler_gets_its_switch_back_on_when_nobody_steers_it() -> None:
+    # no price provider, an unload and a stop of Home Assistant, and a boiler that is removed; one that is not managed is left alone
+    coord, entry = _coord(_sub("01A", "appliance", "Wasmachine", switch_entity="switch.wm"), _sub("01B", "boiler_electric", "Boiler", boiler_switch="switch.boiler"))
+    asyncio.run(coord.sync_subentries())
+    calls, on = coord.hass.calls, (("homeassistant", "turn_on", {"entity_id": "switch.boiler"}), {"blocking": False})
+    coord.solver.init = lambda entries: None
+    coord.prices.provider = "none"
+    coord.rebuild_solver()
+    assert calls == [on]
+    coord.prices.provider = "nordpool"
+    coord.rebuild_solver()
+    assert calls == [on]
+    asyncio.run(coord._stopping(None))
+    assert calls == [on] * 2
+    coord.consumers[1]._manage = False
+    asyncio.run(coord._stopping(None))
+    assert calls == [on] * 2
+    coord.consumers[1]._manage = True
+    entry.subentries.pop("01B")
+    asyncio.run(coord.sync_subentries())
+    assert calls == [on] * 3
+
+
 def test_the_off_grid_consumer_is_resolved_at_the_rebuild(monkeypatch) -> None:
     # the HA device picked on a battery gives the consumer by its ZenMaster identifier; a device that is gone or none picked gives no consumer
     import custom_components.zenmaster.coordinator as coordinator_module

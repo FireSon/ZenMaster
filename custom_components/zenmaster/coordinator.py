@@ -15,6 +15,7 @@ from typing import Any
 
 from homeassistant.components import bluetooth, persistent_notification, ssdp, zeroconf
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback as ha_callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -207,7 +208,12 @@ class Coordinator:
             self._track_p1(self.distribution.p1_device)
         self._unsubs.append(async_track_time_change(self.hass, self._tick, minute=[0, 15, 30, 45], second=0))
         self._unsubs.append(async_track_time_change(self.hass, self._plan_meteo, minute=[14, 29, 44, 59], second=0))
+        self._unsubs.append(self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._stopping))
         await self._tick(rebuild=True)
+
+    async def _stopping(self, _event) -> None:
+        # Home Assistant stops without unloading its entries
+        self.release_boilers(self.consumers)
 
     async def _plan_meteo(self, _now: datetime) -> None:
         # 60 to 15 s before the quarter, each time another moment: ahead of the peak at Open-Meteo and not with every installation at once
@@ -380,10 +386,17 @@ class Coordinator:
                 if getattr(consumer, field.id, None) != (value := read_field(consumer, field, sub.data[field.id])):
                     setattr(consumer, field.id, value)
                     changed = True
+        self.release_boilers(existing.values())
         for gone in existing.values():
             self.consumers.remove(gone)  # HA already cleared its device and entities along with the subentry
             changed = True
         return changed
+
+    def release_boilers(self, consumers) -> None:
+        # nobody steers these any more: an electric boiler gets its switch back on, so its own thermostat keeps the water warm
+        for c in consumers:
+            if isinstance(c, BoilerElectric) and c.manage:
+                c.release()
 
     async def resync(self, devices_changed: bool = False) -> None:
         # after any subentry change, from HA's dialogs or our own handlers: rebuild the LP when the structure moved,
@@ -429,6 +442,8 @@ class Coordinator:
         # init() clears the blackboard, so everything that lives there goes back right after. The entries register
         # their entity tracking in entry_config, so the registrations of the previous structure go first.
         self.distribution.planning = self.prices.provider != "none"  # a dynamic price provider is what the solver needs
+        if not self.distribution.planning:
+            self.release_boilers(self.consumers)
         for unsub in self._track_unsubs:
             unsub()
         self._track_unsubs.clear()
@@ -443,6 +458,7 @@ class Coordinator:
         self.solver.restore(history)
         self.solver.globals["request_solve"] = lambda: self.hass.async_create_task(self._tick())
         dev_solar = {getattr(d.entities.get("solar"), "entity_id", None) for d in self.distribution.devices}
+        self.solver.globals["optimize"] = lambda: self.distribution.optimize
         self.solver.globals["solar_ac"] = [p.power_entity for p in self.forecast.solar_panels if p.power_entity and p.power_entity not in dev_solar]
         self.solver.globals["consumers"] = self.consumers  # the baseload subtracts every metered consumer, managed or not
 
@@ -479,6 +495,7 @@ class Coordinator:
             return await solve(self.solver, self.solver._entries, dt_util.now(), values, series) if self.distribution.planning else None
 
     async def unload(self) -> None:
+        self.release_boilers(self.consumers)
         LOGGER.removeHandler(self.log)
         await self._store_save()
         if self._settle is not None:

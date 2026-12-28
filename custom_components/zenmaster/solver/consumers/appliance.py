@@ -37,7 +37,6 @@ class Appliance(SolverEntry, ConsumerDevice):
         ConfigField("armed", {"boolean": {}}, cast=bool, hidden=True),
         ConfigField("armed_at", {"number": {}}, cast=float, required=False, hidden=True),
         ConfigField("declined", {"boolean": {}}, cast=bool, required=False, hidden=True),
-        ConfigField("started_at", {"number": {}}, cast=float, required=False, hidden=True),
         ConfigField("switch_type", {"select": {"options": [{"value": "plug", "label": "Stekker"}, {"value": "pause", "label": "Pauze/hervat"}, {"value": "remote", "label": "Starten op afstand"}, {"value": "automation", "label": "Automation"}]}}, cast=str, section_key="link"),
         ConfigField("switch_entity", {"entity": {}}, cast=str, section_key="link", visible_when={"switch_type": ["plug", "pause", "remote"]}),
         ConfigField("pause_entity", {"entity": {"domain": "button"}}, cast=str, required=False, section_key="link", visible_when={"switch_type": ["pause", "remote"]}),
@@ -45,7 +44,6 @@ class Appliance(SolverEntry, ConsumerDevice):
         ConfigField("power_entity", {"entity": {}}, cast=str, section_key="link"),
         ConfigField("duration_entity", {"entity": {"domain": "sensor", "device_class": "duration"}}, cast=str, required=False, section_key="link"),
         MANAGE,
-        ConfigField("daily_duration", {"number": {"mode": "box", "min": 0, "max": 24, "step": 0.25, "unit_of_measurement": "h"}}, section_key="behaviour", visible_when={"switch_type": ["plug"]}),
         ConfigField("latest_start_time", {"time": {}}, section_key="behaviour"),
         ConfigField("power_rating", {"number": {"mode": "box", "step": 0.1, "unit_of_measurement": "kW"}}, section_key="expert"),
         ConfigField("cycle_duration_slots", {"number": {"mode": "box"}}, section_key="expert"),
@@ -72,8 +70,6 @@ class Appliance(SolverEntry, ConsumerDevice):
         self.power_rating = 0.0
         self.cycle_duration_slots = 0
         self.latest_start_time = ""
-        self.daily_duration = 0.0  # hours a day a plug is on, in one block; 0: only what is armed runs
-        self.started_at = 0.0  # when the plug of a daily run went on; it sets the end, so it must survive a restart
         self.armed = False
         self.armed_at = 0.0  # when the arming happened; without a fixed time it sets the deadline, so it must survive a restart
         self.declined = False  # the waiting program was stopped, skipped or never started: not armed again until the appliance leaves its waiting state
@@ -89,7 +85,6 @@ class Appliance(SolverEntry, ConsumerDevice):
         self._cycle_cost = 0.0  # that energy priced at the quarter it was used in
         self._direct_until = 0.0  # until when a start runs at once instead of waiting for its window
         self._start = False  # the plan wants it on in this quarter; entry_apply switches it
-        self._stop = False  # the daily run has had its hours; entry_apply switches the plug off
 
     def entity_create(self) -> None:
         # the direct-start switch beside the settings; it ends on its own after _DIRECT_S
@@ -124,11 +119,6 @@ class Appliance(SolverEntry, ConsumerDevice):
         # ZenMaster switches the appliance itself; with an automation it only publishes the status
         return self.switch_type != "automation" and bool(self.switch_entity) and (self.switch_type != "pause" or bool(self.pause_entity))
 
-    @property
-    def _daily(self) -> int:
-        # the quarters a plug is on every day, 0 without a daily run
-        return round(self.daily_duration * 4) if self.manage and self.switch_type == "plug" and self._switched else 0
-
     def _switch(self, hass, on: bool):
         # off holds the cycle, on lets it run: the plug, the appliance's own pause and resume buttons, or its start button
         if self.switch_type == "remote":
@@ -143,10 +133,6 @@ class Appliance(SolverEntry, ConsumerDevice):
         # the cycle to plan: the learned profile, else flat on the rating and duration, a missing one the default of its kind
         kw, slots = _DEFAULTS.get(self.kind, (0.0, 0))
         profile = self._profile or [self.power_rating if self.power_rating > 0 else kw] * (self.cycle_duration_slots if self.cycle_duration_slots > 0 else slots)
-
-        # a daily run has its own length: what was learned is cut off there, or followed by nothing once it draws no more
-        if n := self._daily:
-            return (self._profile + [0.0] * n)[:n] if self._profile else [self.power_rating if self.power_rating > 0 else kw] * n
 
         # the appliance's own estimate of the program sets the length: the profile stretched or shortened to it, its levels kept
         state = self.hass.states.get(self.duration_entity) if self.duration_entity and self.hass is not None else None
@@ -196,37 +182,16 @@ class Appliance(SolverEntry, ConsumerDevice):
             return
         if rested >= self._quiet_s:  # below -> above after a real rest: witnessed start
             self._running_since = now
-        if not self.manage or self.busy or self._running_since is None or now - self._running_since > _INTERRUPT_WINDOW_S or now < self._direct_until or not any(self.cycle()) or self.switch_type == "remote" or self._daily:
+        if not self.manage or self.busy or self._running_since is None or now - self._running_since > _INTERRUPT_WINDOW_S or now < self._direct_until or not any(self.cycle()) or self.switch_type == "remote":
             if self.status is EntryStatus.none:
                 self.status = EntryStatus.running  # it draws while we plan nothing: say so instead of "off"
-            return  # hands off / busy / a pause inside a cycle / past the 2-min window / a cycle of unknown size / remote start cannot hold what runs / a daily run is armed by the day
+            return  # hands off / busy / a pause inside a cycle / past the 2-min window / a cycle of unknown size / remote start cannot hold what runs
         self.armed = True
         self.armed_at = now
         self.status = EntryStatus.armed
         if self._switched:
             self.hass.async_create_task(self._switch(self.hass, False))
         self._announce()
-
-    def _daily_run(self, now: datetime, state) -> None:
-        # a daily run lasts as long as its plug is on, whoever switched it on: after its hours it goes off, asked again until it is
-        self._stop = False
-        switch = state.state if self._daily and state is not None else ""
-        if self.started_at and (switch == "off" or not self._daily):
-            self.started_at = 0.0
-            self._announce()
-        elif switch == "on" and not self.started_at:
-            self.started_at = state.last_changed.timestamp()
-            self._announce()
-        self._stop = bool(self.started_at) and self._quarters_on(now) >= self._daily
-
-        # armed once a day; what was skipped or stopped today waits for tomorrow
-        if self._daily and not self.armed and not self.busy and not self.started_at and datetime.fromtimestamp(self.armed_at, tz=now.tzinfo).date() < now.date():
-            self.armed, self.armed_at, self.declined, self.status = True, now.timestamp(), False, EntryStatus.armed
-            self._announce()
-
-    def _quarters_on(self, now: datetime) -> int:
-        # rounded, as the plug reports a few seconds after the quarter it was switched in
-        return int(now.timestamp()) // 900 - round(self.started_at / 900)
 
     async def entry_prerun(self, lp: LpSolver, now: datetime) -> None:
         # the direct start ends after its quarter of an hour; what started in it runs on
@@ -249,12 +214,8 @@ class Appliance(SolverEntry, ConsumerDevice):
             self._cycle_cost += self._pending_kwh * price
             self._pending_kwh = 0.0
 
-        state = lp.hass.states.get(self.switch_entity) if self._switched and lp.hass is not None else None
-        switch = state.state if state is not None else ""
-        self._daily_run(now, state)
-
-        # a cycle that stayed idle long enough is done: not busy, and no longer armed for a new plan; a daily run is done when its hours are over
-        if self.busy and (self._stop or not self.started_at and self._idle_since is not None and time.time() - self._idle_since >= _DONE_S):
+        # a cycle that stayed idle long enough is done: not busy, and no longer armed for a new plan
+        if self.busy and self._idle_since is not None and time.time() - self._idle_since >= _DONE_S:
             self.busy = self.armed = False
             self._idle_since = None
             self.status = EntryStatus.none
@@ -265,14 +226,13 @@ class Appliance(SolverEntry, ConsumerDevice):
 
         # armed means we cut the power; with the switch on there is nothing to wait for, so the flag is void.
         # unavailable says nothing (the switch comes back late after a restart), so then we neither void nor act.
+        state = lp.hass.states.get(self.switch_entity) if self._switched and lp.hass is not None else None
+        switch = state.state if state is not None else ""
         # turned on after the arming: the user let it run. Still on from before is our switch-off on its way
         if self.armed and switch == "on" and state.last_changed.timestamp() > self.armed_at:
             self.armed = False
             if not self.busy:
                 self.status = EntryStatus.none
-
-        if self.started_at and not self.armed:
-            self.status = EntryStatus.none if self._stop else EntryStatus.running
 
         # pause/resume: a program the appliance holds in pause is armed, as a witnessed start would be; remote start: a program waiting with remote start allowed
         if self.switch_type in ("pause", "remote") and self.manage and not self.armed and not self.busy and not self.declined and (s := lp.hass.states.get(self.status_entity) if self.status_entity and lp.hass is not None else None) is not None and s.state == self._waiting:
@@ -295,10 +255,6 @@ class Appliance(SolverEntry, ConsumerDevice):
                 due = int(armed.timestamp()) // 900 + ((slot - mins // 15) % 96 or 96) + len(profile)  # wall-clock slot -> quarters since the epoch
                 deadline, rule = datetime.fromtimestamp(due * 900, tz=now.tzinfo), "start_time"
                 latest = max(len(profile), due - int(now.timestamp()) // 900)  # place_block wants slots to be finished in
-            elif self._daily:
-                # a daily run is finished within its day
-                deadline, rule = armed.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1), ""
-                latest = max(len(profile), int(deadline.timestamp()) // 900 - int(now.timestamp()) // 900)
             else:
                 # no fixed time: in the evening the cycle must be done by
                 # 08:00; during the day within four hours and never past 17:00, so it cannot run into cooking.
@@ -318,10 +274,6 @@ class Appliance(SolverEntry, ConsumerDevice):
                     self.data.data[12 + start : 12 + start + len(profile)] = profile
                 # the cheapest window before the deadline, and the cheaper ones a full phase ruled out
                 lp.reasons[self.data.id] = [{"at": 12 + (start or 0), "code": "appliance_window" if start is not None else "appliance_no_window", "v": {"price": round(float(price), 4), "deadline": int(now.timestamp()) // 900 * 900 + 900 * latest, "rule": rule, "skipped": int(skipped)}}]
-        elif self.started_at and (rest := self.cycle()[max(0, self._quarters_on(now)):]):
-            # the hours a daily run still has to go count as load
-            lp.place_block(self.phase, rest, len(rest))
-            self.data.data[12 : 12 + len(rest)] = rest
         # the plan wants it on now: keep asking until the appliance actually draws, so a command lost while the
         # switch was unavailable is simply sent again. busy follows the measurement, in on_power.
         self._start = self.manage and self.armed and not self.busy and self.data.data[12] > 0 and (switch == "off" or self.switch_type in ("pause", "remote") or not self._switched)
@@ -332,8 +284,6 @@ class Appliance(SolverEntry, ConsumerDevice):
         # keep asking until the appliance actually draws, so a lost command is simply sent again
         if self._start and self._switched:
             await self._switch(lp.hass, True)
-        if self._stop:
-            await self._switch(lp.hass, False)
 
     async def command(self, hass, action: str) -> None:
         if action == "start":

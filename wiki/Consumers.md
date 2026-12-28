@@ -1,13 +1,14 @@
 # Consumers
 
-Besides batteries, ZenMaster plans the large loads of the house. The space heating, the pool heat pump and the electric boiler are part of the linear program itself; so is the EV in the mode Price; appliances, the EV in its other modes and the hot water heat pump are placed in their cheapest windows and enter the plan as load on their phase. See [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner).
+Besides batteries, ZenMaster plans the large loads of the house. The space heating and the pool heat pump are part of the linear program itself; so is the EV in the mode Price; appliances, the EV in its other modes, the electric boiler and the hot water heat pump are placed in their cheapest windows and enter the plan as load on their phase. See [The planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner).
 
 A consumer can hang on the off-grid socket of a SolarFlow. The battery then feeds it on top of the delivery cap, see [Zendure](https://github.com/FireSon/ZenMaster/wiki/Zendure#off-grid-socket).
 
 | Consumer | What ZenMaster does | Details |
 |---|---|---|
 | **Heat pump for space heating** | Reaches the evening setpoint at the lowest cost, with long, low runs | [House model](https://github.com/FireSon/ZenMaster/wiki/House-Model) |
-| **Hot water heat pump and electric boiler** | Heats the tank in the cheapest window that still keeps it above its minimum | [Hot water tank](https://github.com/FireSon/ZenMaster/wiki/Hot-Water-Tank) |
+| **Electric boiler** | Switches it on, for example with a smart plug, in the cheapest block of the day for the hours you fill in; its own thermostat ends the heating | [Hot water tank](https://github.com/FireSon/ZenMaster/wiki/Hot-Water-Tank#electric-boiler) |
+| **Hot water heat pump** | Heats the tank in the cheapest window that still keeps it above its minimum | [Hot water tank](https://github.com/FireSon/ZenMaster/wiki/Hot-Water-Tank) |
 | **Pool heat pump** | Keeps the pool in its temperature band at the lowest cost | [Hot water tank](https://github.com/FireSon/ZenMaster/wiki/Hot-Water-Tank) |
 | **Dishwasher, washing machine, dryer, custom appliances** | Once armed, places the cycle in the cheapest window before its deadline, within the phase limits | [Appliances and EV](https://github.com/FireSon/ZenMaster/wiki/Appliances-and-EV) |
 | **EV charger** | Off, solar (opportunistic while it pays), plan (reach a target SoC before departure) or fast | [Appliances and EV](https://github.com/FireSon/ZenMaster/wiki/Appliances-and-EV) |
@@ -48,10 +49,6 @@ actions:
 ### Arming by hand
 
 With another switch type, an appliance that waits without drawing power is armed by pressing `button.<appliance>_arm`, for example from an automation. With a plug, that button also switches the plug off, and with pause/resume it presses the pause button, so an appliance that already runs waits for its window.
-
-### Every day
-
-With a plug, **Hours per day** runs the load once a day for that long in the cheapest window, without arming it, and switches the plug off again. See [Appliances and EV](https://github.com/FireSon/ZenMaster/wiki/Appliances-and-EV#a-daily-run).
 
 ### Program duration
 

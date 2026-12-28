@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import math
 import time
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import numpy as np
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import state_changes_during_period
+from homeassistant.components.recorder.statistics import statistics_during_period
 
 from .heating import Heating, _AMBIENT, _AMBIENT_ENTITY, _BAND, _LINK, _MAX_POWER, _TANK_K, _VOLUME
 from .solver import Action, EntryStatus, LpSolver
 from ..config import ConfigField
-from ..consumer import MANAGE, TAIL
+from ..consumer import HEAD, MANAGE, TAIL
 from ..const import Phase, watt_factor
 
 # the tank as ten layers, the coil heating the bottom one; the sensor height as a fraction of the tank
@@ -24,6 +26,8 @@ _STEP = 0.5  # one step of a tank sensor
 _TAU = 110.0  # hours, until the nights measure one
 _WEIGHT = 0.25  # running mean, about seven days
 _NIGHTS = 10  # days of nights
+_DAY_ROWS = 288  # 5-minute rows in a day
+_UNKNOWN_KW = 0.001  # the electric boiler while its power is not measured: shows the block, nothing for the plan
 _LONG_RUN = 0.5  # hours of running that mix the tank
 # the standard COP curve (spectabel PW040): COP against the outside air at water 35 and 55
 _CURVE_T = (-7.0, 0.0, 7.0, 15.0, 21.0)
@@ -369,13 +373,109 @@ class BoilerHeatPump(Heating):
 
 
 class BoilerElectric(Heating):
-    # domestic hot water from a resistive element: every kWh in is a kWh of heat
-    CONFIG = [*_LINK, MANAGE, *_BAND, _AMBIENT, _MAX_POWER, _VOLUME, *TAIL]
+    # Domestic hot water from a resistive element: every kWh in is a kWh of heat. On a switch, such as a smart plug, it may
+    # heat in one block a day, the cheapest of that day, and its own thermostat ends the heating; outside the LP. Without a
+    # switch it is only planned, in the LP.
+    TILES = ["temp_entity"]
+    CONFIG = [*HEAD, ConfigField("boiler_switch", {"entity": {"domain": "switch"}}, cast=str, section_key="link"),
+              *(replace(f, required=False) for f in _LINK[len(HEAD):]),
+              MANAGE,
+              ConfigField("daily_duration", {"number": {"mode": "box", "min": 0, "max": 24, "step": 0.25, "unit_of_measurement": "h"}}, section_key="behaviour"),
+              *(replace(f, visible_when={"boiler_switch": ""}) for f in (*_BAND, _AMBIENT, _MAX_POWER, _VOLUME)),
+              ConfigField("block_at", {"number": {}}, cast=float, required=False, hidden=True),
+              *TAIL]
 
     def __init__(self) -> None:
         super().__init__()
         self.t_min, self.t_max = 40.0, 60.0
         self.tau = 110.0  # a tank coasts far longer than a house: about 28 hours
+        self.boiler_switch = ""
+        self.daily_duration = 0.0  # hours a day it may heat; 0 leaves it on its own thermostat
+        self.block_at = 0.0  # hidden: the start of the block of today, kept over a restart
+        self.kw = self.kwh = 0.0  # measured: the power it heats with and what it draws in a day, 0 = not measured
+        self._on: bool | None = None  # what the switch has to be, None = its own thermostat
+        self._steered = True  # the switch may still be off from us, also from before a restart
+
+    def entry_config(self, lp: LpSolver) -> None:
+        if not self.boiler_switch:
+            super().entry_config(lp)
+            return
+        # on a switch only the power series and the measured power; learned every day, as the first days count
+        self.phase, self.CAL_DAYS = Phase(self.phase), 1
+        self.data = lp.data(f"{self.id}_power", "kW", 2, name=self.name, source="lp")
+        lp.track(self.power_entity, self.on_power, phase=self.phase)
+
+    async def entry_prerun(self, lp: LpSolver, now: datetime) -> None:
+        await super().entry_prerun(lp, now)
+        if not self.boiler_switch:
+            return
+
+        # optimize off, no hours filled in or no prices: nothing to steer on, so its own thermostat has it
+        self._on, self.data.data[12:] = None, 0.0
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        quarter = int(now.timestamp()) // 900
+        rest = min(lp.horizon, int((midnight + timedelta(days=1)).timestamp()) // 900 - quarter)  # quarters left today, 100 of them when the clock goes back
+        price, block = lp.price_buy.data[12:12 + rest], round(self.daily_duration * 4)
+        if not block or not price.any() or not lp.globals.get("optimize", lambda: True)():
+            self.status = EntryStatus.none
+            return
+
+        # once a day the cheapest block of what is left of the day, where the phase has room for it
+        if self.block_at < midnight.timestamp():
+            flat = [self.kw or _UNKNOWN_KW] * min(block, rest)
+            start = lp.place_block(self.phase, flat, rest)[0]
+            if start is not None:
+                self.block_at = (quarter + start) * 900.0
+                lp.phase_add(self.phase, [0.0] * start + [-kw for kw in flat], start, start + len(flat))  # taken back out: what it is expected to draw follows below
+
+        # on in the block; what it is expected to draw there goes into the plan: the kWh of a day from the start on
+        first = int(self.block_at) // 900 - quarter
+        self._on = self.block_at >= midnight.timestamp() and first <= 0 < first + block
+        self.status = EntryStatus.running if self._on else EntryStatus.planned if first > 0 else EntryStatus.none
+        for step in range(max(0, -first), min(block, rest - first)) if self._on or first > 0 else ():
+            self.data.data[12 + first + step] = max(_UNKNOWN_KW, min(self.kw, self.kwh * 4 - self.kw * step))
+        lp.phase_add(self.phase, self.data.data[12:])
+        if self._on or first > 0:
+            lp.reasons[self.data.id] = [{"at": 12 + max(0, first), "code": "boiler_block", "v": {"price": round(float(price[max(0, first):first + block].mean()), 4)}}]
+
+    async def entry_apply(self, lp: LpSolver) -> None:
+        # the switch is asked again every run, so a lost command is simply sent again; let go it is switched on once
+        if self._on is not None:
+            self._steered = True
+            self._switch(self._on)
+        elif self._steered:
+            self.release()
+
+    def release(self) -> None:
+        # hands the tank back to its own thermostat: the switch on, and left on
+        self._on, self._steered = None, False
+        self._switch(True)
+
+    def _switch(self, on: bool) -> None:
+        if self.boiler_switch and self.hass is not None and getattr(self.hass.states.get(self.boiler_switch), "state", None) != ("on" if on else "off"):
+            self.hass.async_create_task(self.hass.services.async_call("homeassistant", "turn_on" if on else "turn_off", {"entity_id": self.boiler_switch}, blocking=False))
+
+    async def restore(self, hass) -> None:
+        await super().restore(hass)
+        d = await self.load_params(hass)
+        self.kw, self.kwh = d.get("kw", 0.0), d.get("kwh", 0.0)
+
+    async def calibrate(self, lp: LpSolver, now: datetime) -> None:
+        # on a switch: the power it heats with and the kWh of a day, from the last ten days in the recorder; at least a day of readings
+        if not self.boiler_switch:
+            await super().calibrate(lp, now)
+            return
+        if not self.power_entity:
+            self.kw = self.kwh = 0.0
+            return
+        stats = await get_instance(lp.hass).async_add_executor_job(
+            statistics_during_period, lp.hass, now - timedelta(days=_NIGHTS), now, {self.power_entity}, "5minute", None, {"mean"})
+        kw = np.array([abs(r["mean"]) for r in stats.get(self.power_entity, []) if r.get("mean") is not None]) * watt_factor(lp.hass.states.get(self.power_entity), self.phase) / 1000.0
+        if len(kw) < _DAY_ROWS or not kw.any():
+            return
+        # each reading weighed by its own energy, so the hours without heating do not count
+        self.kw, self.kwh = round(float((kw * kw).sum() / kw.sum()), 3), round(float(kw.mean() * 24), 3)
+        await self.save_params(lp.hass, {"kw": self.kw, "kwh": self.kwh})
 
 
 def mix(T: np.ndarray) -> np.ndarray:

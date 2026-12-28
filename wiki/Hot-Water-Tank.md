@@ -1,14 +1,34 @@
 # Hot water tank
 
-ZenMaster knows three water stores. Two are planned inside the linear program (LP) of [the planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner) with a simple RC model; the hot water heat pump has its own layered tank model and is planned outside the LP.
+ZenMaster knows three water stores. The pool is planned inside the linear program (LP) of [the planner](https://github.com/FireSon/ZenMaster/wiki/The-Planner) with a simple RC model; the electric boiler and the hot water heat pump are planned outside the LP, the heat pump with its own layered tank model.
 
 | Consumer type | Model | Defaults |
 |---|---|---|
-| `boiler_electric` | RC model in the LP | band 40 to 60 °C, tau 110 h |
+| `boiler_electric` | one block a day on a switch, outside the LP | 0 hours: the switch stays on |
 | `pool_heat_pump` | RC model in the LP | band 26 to 30 °C, tau 40 h |
 | `boiler_heat_pump` | ten-layer tank, daily fill outside the LP | minimum 38 °C, maximum 60 °C, tau 110 h |
 
-## The RC model (electric boiler and pool)
+## Electric boiler
+
+An electric boiler heats to its own setpoint, so ZenMaster only decides when it may heat. It needs a switch, for example a smart plug.
+
+| Setting | Needed | What it does |
+|---|---|---|
+| Switch (`boiler_switch`) | yes | goes on for the block of the day and off after it |
+| Hours per day (`daily_duration`) | yes | the length of that block, in steps of a quarter; 0 leaves the switch on |
+| Power measurement | no | the measured power and kWh per day go into the plan, so the batteries reckon with them |
+| Temperature sensor | no | only shows the temperature |
+
+1. Once a day, from midnight, the block is placed in the cheapest consecutive hours of that day, where the phase has room for it. When the boiler is added during the day, the rest of that day counts.
+2. The switch is on in the block and off outside it; ZenMaster checks this every planning run, so a plug you switch by hand goes back. When the water is hot sooner, the thermostat stops the heating and the plug stays on until the end of the block.
+3. The power and the kWh of a day are learned every day from the last ten days in the [Recorder](https://github.com/FireSon/ZenMaster/wiki/Recorder), after at least one day of readings. Before that, or without a power measurement, the boiler does not count in the plan.
+4. The switch goes on and stays on when ZenMaster or Home Assistant stops, when the optimize switch goes off, when the boiler is no longer managed or is removed, and when there is no price provider. The boiler then runs on its own thermostat. A crash or power cut cannot be caught: the switch then stays as it was.
+
+ZenMaster does not know whether the block is long enough to heat the whole tank, so it does not guard against legionella.
+
+A boiler that was added without a switch, before this setting existed, is only planned with the RC model below and not switched.
+
+## The RC model (pool, and an electric boiler without a switch)
 
 An RC model (resistance and capacitance, like an electrical circuit) treats the store as one temperature that is charged by power and leaks to its surroundings. Per quarter of an hour:
 

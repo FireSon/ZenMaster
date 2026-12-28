@@ -828,7 +828,7 @@
       },
       "boiler_switch": {
         "name": "Switch",
-        "description": "Switch that goes on for a fill and off when the tank has reached its temperature."
+        "description": "Switch that goes on to heat and off again after it."
       },
       "sg_switch1": {
         "name": "SG Ready contact 1",
@@ -932,7 +932,7 @@
       },
       "daily_duration": {
         "name": "Hours per day",
-        "description": "How long the plug is on every day, in one block in the cheapest hours; then it goes off. 0: only what you arm runs. Fill in the power rating as well."
+        "description": "How long the boiler may heat each day, in one block in the cheapest hours. When the water is hot sooner, its own thermostat stops it. 0: the switch stays on."
       },
       "cycle_duration_slots": {
         "name": "Cycle duration",
@@ -1412,6 +1412,7 @@
       "error": {
         "device_exists": "This device is already added",
         "sn_missing": "Fill in the serial number",
+        "switch_missing": "Choose the switch of the boiler",
         "unknown_product": "Unknown model",
         "cannot_connect": "No answer at this address",
         "invalid_auth": "Wrong username or password"

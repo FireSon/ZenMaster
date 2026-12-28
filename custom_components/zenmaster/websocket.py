@@ -235,6 +235,10 @@ async def ws_subentry_add(hass, connection, msg):
         await coord.resync()
         connection.send_result(msg["id"], {"ok": True, "subentry_id": row["id"]})
         return
+    # without its switch an electric boiler cannot be controlled
+    if msg["subentry_type"] == "boiler_electric" and not (msg.get("data") or {}).get("boiler_switch"):
+        connection.send_result(msg["id"], {"ok": False, "errors": ["switch_missing"]})
+        return
     sub = ConfigSubentry(data=MappingProxyType(msg.get("data") or {}), subentry_type=msg["subentry_type"], title=title, unique_id=None)
     hass.config_entries.async_add_subentry(coord.entry, sub)
     await coord.resync()

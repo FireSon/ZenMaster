@@ -828,7 +828,7 @@
       },
       "boiler_switch": {
         "name": "Przełącznik",
-        "description": "Przełącznik, który włącza się na czas napełniania i wyłącza, gdy zbiornik osiągnie temperaturę."
+        "description": "Przełącznik, który włącza się na czas grzania, a potem wyłącza."
       },
       "sg_switch1": {
         "name": "Styk SG Ready 1",
@@ -932,7 +932,7 @@
       },
       "daily_duration": {
         "name": "Czas na dobę",
-        "description": "Jak długo wtyczka jest włączona każdego dnia, w jednym bloku w najtańszych godzinach; potem się wyłącza. 0: działa tylko to, co uzbroisz. Podaj też moc znamionową."
+        "description": "Jak długo bojler może grzać każdego dnia, w jednym bloku w najtańszych godzinach. Gdy woda jest gorąca wcześniej, zatrzymuje go własny termostat. 0: przełącznik pozostaje włączony."
       },
       "cycle_duration_slots": {
         "name": "Czas trwania cyklu",
@@ -1412,6 +1412,7 @@
       "error": {
         "device_exists": "To urządzenie jest już dodane",
         "sn_missing": "Wpisz numer seryjny",
+        "switch_missing": "Wybierz przełącznik bojlera",
         "unknown_product": "Nieznany model",
         "cannot_connect": "Brak odpowiedzi pod tym adresem",
         "invalid_auth": "Nieprawidłowa nazwa użytkownika lub hasło"

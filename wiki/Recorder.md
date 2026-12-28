@@ -22,7 +22,8 @@ The recorder offers several kinds of data, and ZenMaster uses the coarsest one t
 |---|---|---|---|
 | Base load profile: P1 per phase, roof solar, battery AC power, consumer meters | hourly `mean` | 28 days | once a day at local midnight, first at start |
 | House model: heat pump power, room temperature, solar meters | hourly `mean` | 365 days | weekly, first at start |
-| Tank RC model (electric boiler, pool) | hourly `mean` | 90 days | weekly, first at start |
+| Tank RC model (pool, electric boiler without a switch) | hourly `mean` | 90 days | weekly, first at start |
+| Electric boiler on a switch: its power and kWh per day | 5-minute `mean` | 10 days | daily, first at start |
 | Hot water heat pump night loss | raw states, held per minute | 11 days (10 nights) | daily, first at start |
 | Solar factor per production meter | 5-minute `mean`, averaged to quarters | 10 days | daily, first at start |
 | Quarters a solar group's inverter was held back | raw states of its curtailment entity | 10 days | daily, with the solar factor |
