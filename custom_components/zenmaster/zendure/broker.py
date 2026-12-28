@@ -136,7 +136,7 @@ class ZendureBroker:
         # one packet: the fixed header, the length, the body; False ends the connection
         head = (await asyncio.wait_for(reader.readexactly(1), READ_TIMEOUT))[0]
         size = shift = 0
-        while (b := (await reader.readexactly(1))[0]) & 0x80:
+        while (b := (await asyncio.wait_for(reader.readexactly(1), READ_TIMEOUT))[0]) & 0x80:
             size, shift = size | (b & 0x7F) << shift, shift + 7
             if shift > 21:
                 return False
