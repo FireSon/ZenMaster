@@ -19,7 +19,12 @@ ZENDURE_HA = "zendure_ha"  # the Zendure-HA integration; in the entry's data the
 
 
 async def async_remove_config_entry_device(hass, entry, device) -> bool:
-    # HA asks this before it lets the user delete a device from the entry
+    # HA asks this before it lets the user delete a device from the entry; a deleted pack leaves the list of its device, and its capacity with it
+    for d in getattr(hass.data.get(DOMAIN, {}).get(entry.entry_id), "devices", ()):
+        if hasattr(d, "pack_deleted"):
+            for domain, device_id in device.identifiers:
+                if domain == DOMAIN:
+                    d.pack_deleted(device_id)
     return True
 
 
