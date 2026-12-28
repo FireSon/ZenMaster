@@ -1,6 +1,7 @@
 import { LitElement, html, svg, css, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
+import { foldTall, foldWide, phone } from '../layout.js';
 import { api } from '../service/api.js';
 import { t } from '../service/i18n.js';
 import { readValue } from '../fields.js';
@@ -200,6 +201,17 @@ export class ZmGroup extends LitElement {
       .sw input:checked + .track { background: var(--zm-primary); }
       .sw input:checked + .track + .knob { transform: translateX(15px); }
       .swro { position: relative; display: inline-block; width: 36px; height: 21px; flex: none; }
+      @media ${phone} {
+        .card { padding: 12px; }
+        .fgrid { grid-template-columns: minmax(0, 1fr); }
+        .field { min-height: 44px; }
+        .field .id { flex-basis: 40%; white-space: normal; overflow-wrap: anywhere; }
+        .iconbtn { width: 40px; height: 40px; }
+        .ghostbtn { min-height: 40px; }
+        input.zin, select.zin { min-height: 38px; }
+      }
+      @media ${foldTall} { .fgrid:not(.one) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      @media ${foldWide} { .iconbtn { width: 40px; height: 40px; } input.zin, select.zin { min-height: 36px; } }
     `,
   ];
 

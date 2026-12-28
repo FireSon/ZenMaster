@@ -1,4 +1,5 @@
 import { css } from 'lit';
+import { handheld, phone } from './layout.js';
 
 // Warm "ZenMaster" palette (orange + teal, Fredoka/Nunito). The theme-dependent
 // custom properties (--zm-bg, --zm-card, --zm-primary, ...) are defined at the
@@ -43,4 +44,7 @@ export const tokens = css`
     font-weight: 600;
     color: var(--zm-text);
   }
+  @media ${phone} { :host { --zm-fs-s: 11px; } }
+  /* iOS zooms the page in on a field with text under 16px */
+  @media ${handheld} { input, select { font-size: 16px !important; } }
 `;

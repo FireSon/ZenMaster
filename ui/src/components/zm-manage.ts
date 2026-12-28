@@ -1,6 +1,7 @@
 import { LitElement, html, svg, css, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
+import { compact, phone } from '../layout.js';
 import { byKind } from '../service/drivers.js';
 import { ZendureBle } from '../service/ble.js';
 import { t } from '../service/i18n.js';
@@ -73,6 +74,19 @@ export class ZmManage extends LitElement {
       .type .ic img { width: 28px; height: 28px; object-fit: contain; }
       .pills { display: flex; gap: 8px; flex-wrap: wrap; }
       .pill { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; background: var(--zm-card); border: 1px solid var(--zm-ctl-border); color: #13967d; font-family: var(--zm-font-body); font-size: var(--zm-fs-m); font-weight: 800; text-decoration: none; cursor: pointer; }
+      @media ${compact} { .pop-bg { padding: 12px 14px; } .body { min-height: 0; } .x { width: 40px; height: 40px; } }
+      /* the dialog fills the phone, its header stays above the scrolling body */
+      @media ${phone} {
+        .pop-bg { padding: 0; }
+        .pop { display: flex; flex-direction: column; width: 100%; height: 100%; border: none; border-radius: 0; }
+        .poph { flex: none; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; }
+        .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; padding-bottom: env(safe-area-inset-bottom); }
+        .left { border-right: none; }
+        .right { padding: 12px; }
+        .x, .back { width: 40px; height: 40px; }
+        .tabs button { min-height: 40px; }
+        .item, .pill { min-height: 44px; }
+      }
     `,
   ];
 

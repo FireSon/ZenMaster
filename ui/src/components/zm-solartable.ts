@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
+import { phone } from '../layout.js';
 import { t } from '../service/i18n.js';
 import { PANEL_COLORS, measuredW } from '../derive.js';
 import './zm-manage.js';
@@ -38,6 +39,7 @@ export class ZmSolarTable extends LitElement {
       .addrow { display: flex; justify-content: flex-end; padding: 10px 2px 4px; }
       .addbtn { display: inline-flex; align-items: center; gap: 6px; border: none; background: var(--zm-primary); color: #fff; border-radius: 999px; padding: 7px 13px; font-family: var(--zm-font-body); font-size: var(--zm-fs-m); font-weight: 700; cursor: pointer; box-shadow: 0 2px 8px var(--zm-primary-soft); }
       .addbtn svg { width: 14px; height: 14px; }
+      @media ${phone} { .addbtn { min-height: 40px; } .h-actual, .actual { width: 100px; } }
     `,
   ];
 

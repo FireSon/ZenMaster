@@ -35,7 +35,7 @@ class ZenMasterPanel extends LitElement {
   }
 
   protected render() {
-    return this._ready ? html`<zm-app embedded .theme=${this._theme} .hass=${this.hass}></zm-app>` : nothing;
+    return this._ready ? html`<zm-app embedded .narrow=${this.narrow} .theme=${this._theme} .hass=${this.hass}></zm-app>` : nothing;
   }
 }
 

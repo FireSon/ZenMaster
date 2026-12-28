@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing, PropertyValues } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
+import { Media, PHONE, phone } from '../layout.js';
 import type { Theme, Schema } from '../types.js';
 import { chartColors, fc48Option, fc7dOption } from '../charts.js';
 import { t } from '../service/i18n.js';
@@ -18,10 +19,22 @@ export class ZmForecast extends LitElement {
   @property({ attribute: false }) hass: any = null;
   @property({ attribute: false }) add: any[] = [];  // the tile catalog of the add dialog, for the solar groups
   @state() private _horizon: '48u' | '7d' = '7d';
+  private _phone = new Media(this, PHONE);
+  private _phoneWas: boolean | null = null;  // the layout the option was built for
   private _option: any = null;  // the chart option, rebuilt only when the plan, the theme or the horizon changes, not on every hass update
 
   willUpdate(changed: PropertyValues) {
-    if (changed.has('d') || changed.has('theme') || changed.has('_horizon')) this._option = this.d ? (this._horizon === '48u' ? fc48Option : fc7dOption)(this.d, chartColors(this.theme)) : null;
+    if (changed.has('d') || changed.has('theme') || changed.has('_horizon') || this._phoneWas !== this._phone.matches) {
+      this._phoneWas = this._phone.matches;
+      const o: any = this.d ? (this._horizon === '48u' ? fc48Option : fc7dOption)(this.d, chartColors(this.theme)) : null;
+      // on a phone the legend goes under the chart, on lines of its own, clear of the axis names, and the tooltip stays inside
+      if (o && this._phoneWas) {
+        o.legend = { ...o.legend, top: undefined, right: undefined, bottom: 0, left: 'center', textStyle: { ...o.legend.textStyle, fontSize: 11 } };
+        o.grid = { ...o.grid, top: 24, right: 38, bottom: 64, left: 32 };
+        o.tooltip = { ...o.tooltip, confine: true };
+      }
+      this._option = o;
+    }
   }
 
   static styles = [
@@ -45,6 +58,18 @@ export class ZmForecast extends LitElement {
       .day .dv span { font-size: var(--zm-fs-s); color: var(--zm-text-dim); margin-left: 2px; }
       .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
       .empty { padding: 48px; text-align: center; color: var(--zm-text-faint); font-family: var(--zm-font-body); }
+      @media ${phone} {
+        .sechead, .sechead.mt { gap: 4px 10px; margin: 16px 4px 10px; }
+        .sechead:first-of-type { margin-top: 6px; }
+        .sechead .hint.r { margin-left: 0; }
+        .seg { margin-left: 0; width: 100%; }
+        .seg button { flex: 1 1 0; min-height: 38px; }
+        .card { padding: 10px 6px; }
+        .note { padding: 6px 8px 0; }
+        .days { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 6px; margin-top: 0; }
+        .day { min-width: 0; padding: 8px 2px; }
+        .day .dl { letter-spacing: 0; font-size: 10px; }
+      }
     `,
   ];
 

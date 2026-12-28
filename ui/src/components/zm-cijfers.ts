@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit';
 import { property } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
+import { phone } from '../layout.js';
 import type { Theme } from '../types.js';
 import { chartColors, cijLanesOption } from '../charts.js';
 import { t } from '../service/i18n.js';
@@ -21,6 +22,11 @@ export class ZmCijfers extends LitElement {
       .sechead .hint { font-family: var(--zm-font-body); font-size: var(--zm-fs-m); color: var(--zm-text-dim); margin-left: auto; }
       .card { background: var(--zm-card); border: 1px solid var(--zm-border); border-radius: 20px; box-shadow: var(--zm-shadow); padding: 16px 18px 8px; animation: zm-rise 0.4s ease both; }
       .empty { padding: 48px; text-align: center; color: var(--zm-text-faint); font-family: var(--zm-font-body); }
+      @media ${phone} {
+        .sechead { flex-wrap: wrap; gap: 2px 10px; margin: 8px 4px 10px; }
+        .sechead .hint { margin-left: 0; }
+        .card { padding: 8px 0; }
+      }
     `,
   ];
 
