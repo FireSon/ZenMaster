@@ -56,7 +56,7 @@ _VOLUME = ConfigField("volume", {"number": {"mode": "box", "step": 10, "unit_of_
 class Heating(SolverEntry, ConsumerDevice):
     # One thermal store: the temperature is its state of charge, electrical power charges it, and an RC model
     # calibrated from history ties the two together. The classes at the bottom pick the fields and the behaviour.
-    SOFT_FLOOR = False  # a house may dip below its comfort floor at a price; a tank may not
+    SOFT_FLOOR = False  # a house may dip below its comfort floor at a price; a tank only when it cannot hold it
     CAL_DAYS = 7  # days between two self-calibrations
 
     def __init__(self) -> None:
@@ -92,8 +92,8 @@ class Heating(SolverEntry, ConsumerDevice):
 
     @property
     def _floor(self) -> float:
-        # the hard floor from the comfort floor of this moment: a house keeps it _ABS_MARGIN under, a tank the band itself
-        return self.t_min - _ABS_MARGIN if self.SOFT_FLOOR else self.t_min
+        # the hard floor from the comfort floor of this moment: a house keeps it _ABS_MARGIN under, a tank has none, a floor it cannot hold would leave the whole plan without a solution
+        return self.t_min - _ABS_MARGIN if self.SOFT_FLOOR else -np.inf
 
     def entry_config(self, lp: LpSolver) -> None:
         self.phase = Phase(self.phase)  # accept the plain int value coming from the config
@@ -108,7 +108,7 @@ class Heating(SolverEntry, ConsumerDevice):
             self.slope = self.volume / (_TANK_K * self.tau)
         self.power = lp.column(hi=self.max_power, tags=("draw",), dest=lp.data(f"{self.id}_power", "kW", name=self.name), phase=self.phase)
         # temperature state. House has no hard upper bound: with no cooling path a ceiling is infeasible in summer, so it gets a soft one below.
-        # Boiler/pool keep the hard band [floor, t_max]. Slot 0 is pinned to the live temp in prerun.
+        # A tank keeps the hard ceiling t_max, its floor is the row below. Slot 0 is pinned to the live temp in prerun.
         self.temp = lp.column(lo=self._floor, dest=lp.data(f"{self.id}_temp", "C", name=self.name)) if soft else lp.column(lo=self._floor, hi=self.t_max, dest=lp.data(f"{self.id}_temp", "C", name=self.name))
         # The floor is a row, not a bound: a store that sits under it cannot always climb back inside the phase limit,
         # and a bound it cannot reach makes the whole LP infeasible. Falling short costs _COMFORT_PENALTY per degC.
