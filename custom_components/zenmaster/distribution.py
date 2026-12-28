@@ -42,6 +42,7 @@ RUN_MIN_S = 150  # s a started device runs at least before the stop rule may sto
 STOP_MULTI = 2  # with several devices running the stop threshold is this many times a device's own minimum, once when it runs alone
 STOP_CHARGE = 4  # the stop rule's count limit while charging, in times the rated power
 STOP_DISCHARGE = 3  # the same while discharging
+SOC_BALANCE = 2  # power of the SoC in a discharging device's share: above 1 the fullest delivers more than its part and the packs grow towards each other
 WEAR_DAYS = 7
 WEAR_BIAS = 0.6  # wear weight in the order score
 TAIL_FROM = 95  # % from where a charge to full is searched for its slowest percent
@@ -584,7 +585,7 @@ class Distribution(EntityDevice):
                 p_max = abs(d.power_profile[charging].power)
                 rated += p_max
                 optimal += p_max // 4
-                weights[d] = p_max * ((100 - int(d.soc)) if charging else int(d.soc))
+                weights[d] = p_max * ((100 - int(d.soc)) if charging else int(d.soc) ** SOC_BALANCE)
                 weight += weights[d]
             else:
                 standing.append(d)
