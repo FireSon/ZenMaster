@@ -508,6 +508,267 @@
       },
       "state": {
         "name": "État"
+      },
+      "soc": {
+        "name": "SoC"
+      },
+      "capacity_kwh": {
+        "name": "Capacité"
+      },
+      "available_kwh": {
+        "name": "Énergie disponible"
+      },
+      "charge_power": {
+        "name": "Puissance de charge"
+      },
+      "charge_power_aggr": {
+        "name": "Énergie chargée"
+      },
+      "discharge_power": {
+        "name": "Puissance de décharge"
+      },
+      "discharge_power_aggr": {
+        "name": "Énergie déchargée"
+      },
+      "house_load": {
+        "name": "Consommation de la maison"
+      },
+      "house_load_aggr": {
+        "name": "Énergie de la maison"
+      },
+      "house_solar": {
+        "name": "House solar"
+      },
+      "house_solar_aggr": {
+        "name": "Solar energy"
+      },
+      "grid_import": {
+        "name": "Soutirage réseau"
+      },
+      "grid_import_aggr": {
+        "name": "Énergie soutirée"
+      },
+      "grid_l1": {
+        "name": "Puissance réseau L1"
+      },
+      "grid_l2": {
+        "name": "Puissance réseau L2"
+      },
+      "grid_l3": {
+        "name": "Puissance réseau L3"
+      },
+      "grid_export": {
+        "name": "Injection réseau"
+      },
+      "grid_export_aggr": {
+        "name": "Énergie injectée"
+      },
+      "next_calibration": {
+        "name": "Prochaine calibration"
+      },
+      "soc_limit": {
+        "name": "État limite SoC"
+      },
+      "home_input": {
+        "name": "Puissance d'entrée maison"
+      },
+      "home_input_aggr": {
+        "name": "Énergie d'entrée maison"
+      },
+      "home_output": {
+        "name": "Puissance de sortie maison"
+      },
+      "home_output_aggr": {
+        "name": "Énergie de sortie maison"
+      },
+      "battery_input": {
+        "name": "Puissance de charge batterie"
+      },
+      "battery_input_aggr": {
+        "name": "Énergie chargée batterie"
+      },
+      "battery_output": {
+        "name": "Puissance de décharge batterie"
+      },
+      "battery_output_aggr": {
+        "name": "Énergie déchargée batterie"
+      },
+      "temp": {
+        "name": "Température de l'appareil"
+      },
+      "power_max": {
+        "name": "Puissance maximale de l'onduleur"
+      },
+      "power_setpoint": {
+        "name": "Consigne de puissance"
+      },
+      "kwh": {
+        "name": "Capacité de la batterie"
+      },
+      "rte": {
+        "name": "Rendement aller-retour"
+      },
+      "ac_firmware_version": {
+        "name": "Firmware AC"
+      },
+      "ac_hardware_version": {
+        "name": "Matériel AC"
+      },
+      "ac_output_power": {
+        "name": "Puissance de sortie AC"
+      },
+      "battery_electric": {
+        "name": "Puissance électrique batterie"
+      },
+      "bat_volt": {
+        "name": "Tension de la batterie"
+      },
+      "bms_firmware_version": {
+        "name": "Firmware BMS"
+      },
+      "bms_hardware_version": {
+        "name": "Matériel BMS"
+      },
+      "dc_firmware_version": {
+        "name": "Firmware DC"
+      },
+      "dc_hardware_version": {
+        "name": "Matériel DC"
+      },
+      "dc_output_power": {
+        "name": "Puissance de sortie DC"
+      },
+      "dsp_version": {
+        "name": "Firmware DSP"
+      },
+      "energy_power": {
+        "name": "Puissance énergie"
+      },
+      "grid_off_power": {
+        "name": "Puissance hors réseau"
+      },
+      "grid_off_power_aggr": {
+        "name": "Énergie hors réseau"
+      },
+      "grid_power": {
+        "name": "Puissance réseau"
+      },
+      "grid_power_aggr": {
+        "name": "Énergie réseau"
+      },
+      "master_firmware_version": {
+        "name": "Firmware maître"
+      },
+      "masterhaer_version": {
+        "name": "Version matérielle"
+      },
+      "master_hardware_version": {
+        "name": "Matériel maître"
+      },
+      "master_soft_version": {
+        "name": "Logiciel maître"
+      },
+      "mppt_firmware_version": {
+        "name": "Firmware MPPT"
+      },
+      "rssi": {
+        "name": "Force du signal Wi-Fi"
+      },
+      "soft_version": {
+        "name": "Firmware"
+      },
+      "soh": {
+        "name": "SoH"
+      },
+      "solar": {
+        "name": "Puissance solaire"
+      },
+      "solar_aggr": {
+        "name": "Énergie solaire"
+      },
+      "solar_power1": {
+        "name": "Puissance solaire PV1"
+      },
+      "solar_power2": {
+        "name": "Puissance solaire PV2"
+      },
+      "solar_power3": {
+        "name": "Puissance solaire PV3"
+      },
+      "solar_power4": {
+        "name": "Puissance solaire PV4"
+      },
+      "solar_power5": {
+        "name": "Puissance solaire PV5"
+      },
+      "solar_power6": {
+        "name": "Puissance solaire PV6"
+      },
+      "total_battery_volt": {
+        "name": "Tension totale de la batterie"
+      },
+      "volt_wakeup": {
+        "name": "Tension de réveil"
+      },
+      "total_power": {
+        "name": "Puissance totale"
+      },
+      "total_import": {
+        "name": "Soutirage total"
+      },
+      "total_export": {
+        "name": "Injection totale"
+      },
+      "phase1_power": {
+        "name": "Puissance phase 1"
+      },
+      "phase1_current": {
+        "name": "Courant phase 1"
+      },
+      "phase1_voltage": {
+        "name": "Tension phase 1"
+      },
+      "phase2_power": {
+        "name": "Puissance phase 2"
+      },
+      "phase2_current": {
+        "name": "Courant phase 2"
+      },
+      "phase2_voltage": {
+        "name": "Tension phase 2"
+      },
+      "phase3_power": {
+        "name": "Puissance phase 3"
+      },
+      "phase3_current": {
+        "name": "Courant phase 3"
+      },
+      "phase3_voltage": {
+        "name": "Tension phase 3"
+      },
+      "pack_state": {
+        "name": "État de la batterie"
+      },
+      "power": {
+        "name": "Puissance"
+      },
+      "max_temp": {
+        "name": "Température de cellule la plus élevée"
+      },
+      "total_vol": {
+        "name": "Tension totale"
+      },
+      "batcur": {
+        "name": "Courant de la batterie"
+      },
+      "max_vol": {
+        "name": "Tension de cellule la plus élevée"
+      },
+      "min_vol": {
+        "name": "Tension de cellule la plus basse"
+      },
+      "surplus": {
+        "name": "Surplus"
       }
     },
     "select": {
@@ -535,6 +796,37 @@
       },
       "sensor_height": {
         "name": "Hauteur du capteur"
+      },
+      "auto_heat": {
+        "name": "Chauffage automatique de la batterie",
+        "state": {
+          "off": "Arrêt",
+          "on": "Marche"
+        }
+      },
+      "fan_speed": {
+        "name": "Vitesse du ventilateur",
+        "state": {
+          "auto": "Auto",
+          "normal": "Normal",
+          "fast": "Rapide"
+        }
+      },
+      "grid_off_mode": {
+        "name": "Mode hors réseau",
+        "state": {
+          "normal": "Normal",
+          "eco": "Économique",
+          "off": "Arrêt"
+        }
+      },
+      "grid_reverse": {
+        "name": "Injection réseau",
+        "state": {
+          "disabled": "Désactivée",
+          "allow": "Autorisée",
+          "forbidden": "Interdite"
+        }
       }
     },
     "switch": {
@@ -549,6 +841,21 @@
       },
       "allow_export": {
         "name": "Injection batterie"
+      },
+      "auto_recover": {
+        "name": "Réinitialisation du mode bypass"
+      },
+      "buzzer_switch": {
+        "name": "Buzzer"
+      },
+      "fan_switch": {
+        "name": "Ventilateur"
+      },
+      "fanmode": {
+        "name": "Ventilateur intelligent"
+      },
+      "lamp_switch": {
+        "name": "LED"
       }
     },
     "time": {
@@ -622,6 +929,33 @@
       },
       "headroom": {
         "name": "Marge au-dessus de la consigne"
+      },
+      "manual_power": {
+        "name": "Puissance manuelle"
+      },
+      "setpoint_correction": {
+        "name": "Correction de consigne"
+      },
+      "soc_min": {
+        "name": "SoC minimum"
+      },
+      "soc_max": {
+        "name": "SoC maximum"
+      },
+      "output_limit": {
+        "name": "Limite de sortie"
+      },
+      "input_limit": {
+        "name": "Limite d'entrée"
+      },
+      "charge_max_power": {
+        "name": "Puissance de charge maximale"
+      },
+      "individual": {
+        "name": "Consigne individuelle"
+      },
+      "meter_wait": {
+        "name": "Attente du compteur"
       }
     },
     "button": {
@@ -659,6 +993,41 @@
     "update": {
       "firmware": {
         "name": "Firmware"
+      }
+    },
+    "binary_sensor": {
+      "bypass": {
+        "name": "Bypass"
+      },
+      "heat_state": {
+        "name": "Chauffage de la batterie"
+      },
+      "hems_state": {
+        "name": "HEMS actif"
+      },
+      "grid_state": {
+        "name": "Réseau"
+      },
+      "ct_off": {
+        "name": "CT déconnecté"
+      },
+      "local_state": {
+        "name": "Connexion locale"
+      },
+      "low_temperature": {
+        "name": "Température basse"
+      },
+      "master_switch": {
+        "name": "Interrupteur principal"
+      },
+      "rest_state": {
+        "name": "Mode économie d'énergie"
+      },
+      "reverse_state": {
+        "name": "Flux inverse"
+      },
+      "wifi_state": {
+        "name": "Wi-Fi"
       }
     }
   },

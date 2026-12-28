@@ -508,6 +508,267 @@
       },
       "state": {
         "name": "Status"
+      },
+      "soc": {
+        "name": "SoC"
+      },
+      "capacity_kwh": {
+        "name": "Capaciteit"
+      },
+      "available_kwh": {
+        "name": "Beschikbare energie"
+      },
+      "charge_power": {
+        "name": "Laadvermogen"
+      },
+      "charge_power_aggr": {
+        "name": "Geladen energie"
+      },
+      "discharge_power": {
+        "name": "Ontlaadvermogen"
+      },
+      "discharge_power_aggr": {
+        "name": "Ontladen energie"
+      },
+      "house_load": {
+        "name": "Huisverbruik"
+      },
+      "house_load_aggr": {
+        "name": "Huisenergie"
+      },
+      "house_solar": {
+        "name": "Zon op het huis"
+      },
+      "house_solar_aggr": {
+        "name": "Zonne-energie"
+      },
+      "grid_import": {
+        "name": "Netafname"
+      },
+      "grid_import_aggr": {
+        "name": "Afgenomen netenergie"
+      },
+      "grid_l1": {
+        "name": "Netvermogen L1"
+      },
+      "grid_l2": {
+        "name": "Netvermogen L2"
+      },
+      "grid_l3": {
+        "name": "Netvermogen L3"
+      },
+      "grid_export": {
+        "name": "Netteruglevering"
+      },
+      "grid_export_aggr": {
+        "name": "Teruggeleverde netenergie"
+      },
+      "next_calibration": {
+        "name": "Volgende kalibratie"
+      },
+      "soc_limit": {
+        "name": "SoC-limietstatus"
+      },
+      "home_input": {
+        "name": "Ingangsvermogen huis"
+      },
+      "home_input_aggr": {
+        "name": "Ingangsenergie huis"
+      },
+      "home_output": {
+        "name": "Uitgangsvermogen huis"
+      },
+      "home_output_aggr": {
+        "name": "Uitgangsenergie huis"
+      },
+      "battery_input": {
+        "name": "Batterijlaadvermogen"
+      },
+      "battery_input_aggr": {
+        "name": "Batterij geladen energie"
+      },
+      "battery_output": {
+        "name": "Batterijontlaadvermogen"
+      },
+      "battery_output_aggr": {
+        "name": "Batterij ontladen energie"
+      },
+      "temp": {
+        "name": "Apparaattemperatuur"
+      },
+      "power_max": {
+        "name": "Maximaal omvormervermogen"
+      },
+      "power_setpoint": {
+        "name": "Vermogenssetpoint"
+      },
+      "kwh": {
+        "name": "Batterijcapaciteit"
+      },
+      "rte": {
+        "name": "Rondgangsrendement"
+      },
+      "ac_firmware_version": {
+        "name": "AC-firmware"
+      },
+      "ac_hardware_version": {
+        "name": "AC-hardware"
+      },
+      "ac_output_power": {
+        "name": "AC-uitgangsvermogen"
+      },
+      "battery_electric": {
+        "name": "Elektrisch batterijvermogen"
+      },
+      "bat_volt": {
+        "name": "Batterijspanning"
+      },
+      "bms_firmware_version": {
+        "name": "BMS-firmware"
+      },
+      "bms_hardware_version": {
+        "name": "BMS-hardware"
+      },
+      "dc_firmware_version": {
+        "name": "DC-firmware"
+      },
+      "dc_hardware_version": {
+        "name": "DC-hardware"
+      },
+      "dc_output_power": {
+        "name": "DC-uitgangsvermogen"
+      },
+      "dsp_version": {
+        "name": "DSP-firmware"
+      },
+      "energy_power": {
+        "name": "Energievermogen"
+      },
+      "grid_off_power": {
+        "name": "Off-gridvermogen"
+      },
+      "grid_off_power_aggr": {
+        "name": "Off-gridenergie"
+      },
+      "grid_power": {
+        "name": "Netvermogen"
+      },
+      "grid_power_aggr": {
+        "name": "Netenergie"
+      },
+      "master_firmware_version": {
+        "name": "Masterfirmware"
+      },
+      "masterhaer_version": {
+        "name": "Hardwareversie"
+      },
+      "master_hardware_version": {
+        "name": "Masterhardware"
+      },
+      "master_soft_version": {
+        "name": "Mastersoftware"
+      },
+      "mppt_firmware_version": {
+        "name": "MPPT-firmware"
+      },
+      "rssi": {
+        "name": "Wifi-signaalsterkte"
+      },
+      "soft_version": {
+        "name": "Firmware"
+      },
+      "soh": {
+        "name": "SoH"
+      },
+      "solar": {
+        "name": "Zonvermogen"
+      },
+      "solar_aggr": {
+        "name": "Zonne-energie"
+      },
+      "solar_power1": {
+        "name": "PV1-zonvermogen"
+      },
+      "solar_power2": {
+        "name": "PV2-zonvermogen"
+      },
+      "solar_power3": {
+        "name": "PV3-zonvermogen"
+      },
+      "solar_power4": {
+        "name": "PV4-zonvermogen"
+      },
+      "solar_power5": {
+        "name": "PV5-zonvermogen"
+      },
+      "solar_power6": {
+        "name": "PV6-zonvermogen"
+      },
+      "total_battery_volt": {
+        "name": "Totale batterijspanning"
+      },
+      "volt_wakeup": {
+        "name": "Wekspanning"
+      },
+      "total_power": {
+        "name": "Totaal vermogen"
+      },
+      "total_import": {
+        "name": "Totale afname"
+      },
+      "total_export": {
+        "name": "Totale teruglevering"
+      },
+      "phase1_power": {
+        "name": "Vermogen fase 1"
+      },
+      "phase1_current": {
+        "name": "Stroom fase 1"
+      },
+      "phase1_voltage": {
+        "name": "Spanning fase 1"
+      },
+      "phase2_power": {
+        "name": "Vermogen fase 2"
+      },
+      "phase2_current": {
+        "name": "Stroom fase 2"
+      },
+      "phase2_voltage": {
+        "name": "Spanning fase 2"
+      },
+      "phase3_power": {
+        "name": "Vermogen fase 3"
+      },
+      "phase3_current": {
+        "name": "Stroom fase 3"
+      },
+      "phase3_voltage": {
+        "name": "Spanning fase 3"
+      },
+      "pack_state": {
+        "name": "Batterijstatus"
+      },
+      "power": {
+        "name": "Vermogen"
+      },
+      "max_temp": {
+        "name": "Hoogste celtemperatuur"
+      },
+      "total_vol": {
+        "name": "Totale spanning"
+      },
+      "batcur": {
+        "name": "Batterijstroom"
+      },
+      "max_vol": {
+        "name": "Hoogste celspanning"
+      },
+      "min_vol": {
+        "name": "Laagste celspanning"
+      },
+      "surplus": {
+        "name": "Overschot"
       }
     },
     "select": {
@@ -535,6 +796,37 @@
       },
       "sensor_height": {
         "name": "Sensorhoogte"
+      },
+      "auto_heat": {
+        "name": "Automatische batterijverwarming",
+        "state": {
+          "off": "Uit",
+          "on": "Aan"
+        }
+      },
+      "fan_speed": {
+        "name": "Ventilatorsnelheid",
+        "state": {
+          "auto": "Automatisch",
+          "normal": "Normaal",
+          "fast": "Snel"
+        }
+      },
+      "grid_off_mode": {
+        "name": "Off-gridmodus",
+        "state": {
+          "normal": "Normaal",
+          "eco": "Economisch",
+          "off": "Uit"
+        }
+      },
+      "grid_reverse": {
+        "name": "Teruglevering",
+        "state": {
+          "disabled": "Uitgeschakeld",
+          "allow": "Toegestaan",
+          "forbidden": "Verboden"
+        }
       }
     },
     "switch": {
@@ -549,6 +841,21 @@
       },
       "allow_export": {
         "name": "Teruglevering accu"
+      },
+      "auto_recover": {
+        "name": "Bypassmodus resetten"
+      },
+      "buzzer_switch": {
+        "name": "Zoemer"
+      },
+      "fan_switch": {
+        "name": "Ventilator"
+      },
+      "fanmode": {
+        "name": "Slimme ventilator"
+      },
+      "lamp_switch": {
+        "name": "LED"
       }
     },
     "time": {
@@ -622,6 +929,33 @@
       },
       "headroom": {
         "name": "Ruimte boven setpoint"
+      },
+      "manual_power": {
+        "name": "Handmatig vermogen"
+      },
+      "setpoint_correction": {
+        "name": "Setpointcorrectie"
+      },
+      "soc_min": {
+        "name": "Minimale SoC"
+      },
+      "soc_max": {
+        "name": "Maximale SoC"
+      },
+      "output_limit": {
+        "name": "Uitgangslimiet"
+      },
+      "input_limit": {
+        "name": "Ingangslimiet"
+      },
+      "charge_max_power": {
+        "name": "Maximaal laadvermogen"
+      },
+      "individual": {
+        "name": "Individueel setpoint"
+      },
+      "meter_wait": {
+        "name": "Wachttijd meter"
       }
     },
     "button": {
@@ -659,6 +993,41 @@
     "update": {
       "firmware": {
         "name": "Firmware"
+      }
+    },
+    "binary_sensor": {
+      "bypass": {
+        "name": "Bypass"
+      },
+      "heat_state": {
+        "name": "Batterijverwarming"
+      },
+      "hems_state": {
+        "name": "HEMS actief"
+      },
+      "grid_state": {
+        "name": "Net"
+      },
+      "ct_off": {
+        "name": "CT losgekoppeld"
+      },
+      "local_state": {
+        "name": "Lokale verbinding"
+      },
+      "low_temperature": {
+        "name": "Lage temperatuur"
+      },
+      "master_switch": {
+        "name": "Hoofdschakelaar"
+      },
+      "rest_state": {
+        "name": "Energiebesparingsmodus"
+      },
+      "reverse_state": {
+        "name": "Omgekeerde stroom"
+      },
+      "wifi_state": {
+        "name": "Wifi"
       }
     }
   },
