@@ -37,16 +37,23 @@ async def async_migrate_entry(hass, entry) -> bool:
 
 
 async def zendure_ha_off(hass, entry) -> None:
-    # Zendure-HA logs in to the Zendure cloud with the same client id and steers the same batteries: disabled as long as ZenMaster is active
+    # the cloud connection keeps dropping: Zendure-HA logs in with the same client id, so it is disabled and stays that way as long as ZenMaster is active
     for other in hass.config_entries.async_entries(ZENDURE_HA, include_ignore=False, include_disabled=False):
         hass.config_entries.async_update_entry(entry, data={**entry.data, ZENDURE_HA: other.entry_id})
         with suppress(OperationNotAllowed):
             await hass.config_entries.async_set_disabled_by(other.entry_id, ConfigEntryDisabler.USER)
-        _LOGGER.warning("Zendure-HA is disabled while ZenMaster is active")
+        _LOGGER.warning("Zendure-HA is disabled: the Zendure cloud connection kept dropping")
         ir.async_delete_issue(hass, DOMAIN, ZENDURE_HA)  # disabled anew: it shows again, also when the user ignored it before
+    zendure_ha_issue(hass, entry)
 
+
+def zendure_ha_issue(hass, entry) -> None:
     # the repair issue as long as ZenMaster keeps it disabled, made again at every start: Home Assistant remembers that the user ignored it
-    if (other := hass.config_entries.async_get_entry(entry.data.get(ZENDURE_HA, ""))) is None:
+    if (other_id := entry.data.get(ZENDURE_HA)) is None:
+        return
+    # removed or enabled again by the user: no longer disabled by ZenMaster
+    if (other := hass.config_entries.async_get_entry(other_id)) is None or not other.disabled_by:
+        hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != ZENDURE_HA})
         ir.async_delete_issue(hass, DOMAIN, ZENDURE_HA)
         return
     # one that does not unload keeps running until Home Assistant restarts
@@ -85,15 +92,16 @@ async def async_setup_entry(hass, entry) -> bool:
         if entry.disabled_by:
             hass.async_create_task(zendure_ha_on(hass, entry))
 
-    # Zendure-HA enabled or added while ZenMaster runs
+    # Zendure-HA enabled or removed while ZenMaster runs
     @callback
     def changed(_change, other) -> None:
         if other.domain == ZENDURE_HA:
-            hass.async_create_task(zendure_ha_off(hass, entry))
+            zendure_ha_issue(hass, entry)
 
     entry.async_on_unload(stopped)
     try:
-        await zendure_ha_off(hass, entry)
+        zendure_ha_issue(hass, entry)
+        coordinator.drivers["zendure"].on_clash = lambda: hass.async_create_task(zendure_ha_off(hass, entry))
         await coordinator.async_setup()
     except Exception:
         # no unload follows a failed setup: a broker or connection a driver opened would keep its port for the retry

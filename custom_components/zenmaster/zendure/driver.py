@@ -10,6 +10,7 @@ import logging
 import random
 import ssl
 import time
+from collections import deque
 from collections.abc import Callable
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -43,6 +44,8 @@ USER_ID = 38555  # the cloud sends this account id in its replies (captured 2026
 
 # the Zendure brokers only offer EMQX's stock RootCA: the chain is checked against it, the name not, the server cert carries none
 CLOUD_PORT = 8883
+CLASH_DROPS = 10  # this many dropped cloud connections within CLASH_S: another client logs in with the same client id
+CLASH_S = 300.0
 CLOUD_TLS = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 CLOUD_TLS.check_hostname = False
 CLOUD_TLS.load_verify_locations(cadata="""-----BEGIN CERTIFICATE-----
@@ -164,6 +167,9 @@ class ZendureDriver(Driver):
         self.local_ip = "127.0.0.1"  # HA's own LAN address: the devices reach the own broker there
         self.broker_host = ""  # the broker a device is sent to: the configured one, else HA itself
         self.on_connect: Callable | None = None  # awaited with the driver in connect once the addresses are known, before the broker answers a registration
+        self.on_clash: Callable | None = None  # called on the event loop when the cloud connection keeps dropping
+        self._cloud_up = False  # the cloud let us in; a refused login is no dropped connection
+        self._drops: deque[float] = deque(maxlen=CLASH_DROPS)  # when the last cloud connections dropped
         self.on_unload: Callable | None = None  # called with the driver in unload
         self.on_message: Callable | None = None  # called with the driver after the shared handling of a message of a known device
         self.on_register: Callable | None = None  # called with the driver after the register reply on the local connection
@@ -493,6 +499,8 @@ class ZendureDriver(Driver):
         if userdata == ConnectionType.LOCAL:
             self.status = "connected"
             client.subscribe("/#")  # local broker: everything, discovery needs it
+        if userdata == ConnectionType.CLOUD:
+            self._cloud_up = True
         # the mDNS addresses without a device yet; a waiting serial gets meter subscriptions that match nothing
         if userdata != ConnectionType.LOCAL:
             for key in list(self._ips):
@@ -512,6 +520,15 @@ class ZendureDriver(Driver):
         # the configured broker shows the connection is gone; a refusal stays, paho disconnects right after it
         if userdata == ConnectionType.LOCAL and self.status != "refused":
             self.status = "disconnected"
+        # a cloud connection that keeps dropping is a clash; counted anew after it is reported
+        if userdata == ConnectionType.CLOUD and self._cloud_up:
+            self._cloud_up = False
+            if rc.is_failure:
+                self._drops.append(time.monotonic())
+            if len(self._drops) == CLASH_DROPS and self._drops[-1] - self._drops[0] <= CLASH_S:
+                self._drops.clear()
+                if self.on_clash is not None:
+                    self.hass.loop.call_soon_threadsafe(self.on_clash)
 
     def _on_mqtt_connect_fail(self, client: Any, userdata: Any) -> None:
         # paho's thread could not reach the configured broker; it retries on its own, so the warning comes once per outage
