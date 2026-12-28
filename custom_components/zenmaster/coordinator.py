@@ -81,8 +81,8 @@ P1_PROFILES: dict[str, Any] = {
 }
 # each a way a meter names L1, L2 and L3 in its unique_id
 PHASE_FRAGS = [[f % n for n in numbers] for f in ("phase_%s", "phase%s", "_l%s", "fase_%s", "power%s", "grid_%s_power", "_%s_act_power") for numbers in ("123", "abc", ("one", "two", "three"))]
-# P1 entities in W or kW that are no reading of the grid: the capacity tariff, the meter's statistics and thresholds, a battery group
-NOT_METER = ("demand", "peak", "average", "min_power", "max_power", "threshold", "battery", "solar", "inverter")
+# P1 entities in W or kW that are no reading of the grid: the capacity tariff, the meter's statistics and thresholds, a battery group, what Anker's system puts out
+NOT_METER = ("demand", "peak", "average", "min_power", "max_power", "threshold", "battery", "solar", "inverter", "system_output")
 # name fragments that give a P1 entity its direction: export (DSMR says returned) and import (DSMR says delivered)
 PRODUCED = ("produc", "returned")
 CONSUMED = ("consum", "delivered", "verbruik")
