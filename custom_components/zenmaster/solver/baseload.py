@@ -53,8 +53,6 @@ class BaseLoad(SolverEntry):
         self.load.data[12 : 12 + lp.horizon] = lp.l1 + lp.l2 + lp.l3
 
     async def load_history(self, lp, now):
-        self._loaded = dt_util.as_local(now).date()
-
         # 28-day weekday-weighted per-phase house load: house = P1_net + roof_PV + battery AC net - modelled consumers; run once a day.
         p1 = lp.globals.get("p1")
         if not p1:
@@ -80,6 +78,8 @@ class BaseLoad(SolverEntry):
             return
         # the hourly statistics of every entity, bucketed per weekday and hour
         buckets = await self.history_buckets(lp, p1_ids, all_ids)
+        # loaded only now: a fetch that failed is tried again at the next solve
+        self._loaded = dt_util.as_local(now).date()
 
         def avg(sid, wd, h):
             # weekday-weighted mean kW for (weekday, hour): the matching weekday counts double
