@@ -1403,6 +1403,10 @@
         "name": "Password",
         "description": "Password of the Zendure app; stored in Home Assistant"
       },
+      "firmware_checked": {
+        "name": "Firmware checked",
+        "description": "When the firmware list of the account was last fetched; this happens by itself every 30 days"
+      },
       "broker_host": {
         "name": "Broker",
         "description": "Where the devices report: Home Assistant itself, on its own LAN address"
@@ -1439,10 +1443,6 @@
         "name": "MQTT log",
         "description": "Writes every raw MQTT message, secrets masked, to zenmaster_mqtt.jsonl in the Home Assistant config folder (20 MB per file, 3 old files kept)"
       },
-      "diagnostics": {
-        "name": "Diagnostics",
-        "description": "Shows the Diagnostics tab in the panel, with the log lines of ZenMaster."
-      },
       "log_level": {
         "name": "Log level",
         "description": "What ZenMaster logs. Default leaves it to Home Assistant (warnings and errors); info and debug log more, also to the Home Assistant log file."
@@ -1470,6 +1470,7 @@
       "solar": "Solar"
     },
     "button": {
+      "firmware_check": "Check firmware",
       "detect_phase": "Determine phase from history",
       "request_code": "Request code"
     },
@@ -1559,26 +1560,30 @@
         "log_broker": "Broker: {url}",
         "log_connected": "Connected: {name}",
         "log_connecting": "Connecting… (pick the device in the browser)",
-        "log_done": "Done: the device appears as soon as it reports to the broker.",
         "log_error": "Error: {error}",
         "log_provisioned": "Provisioning sent; waiting 25 s while the device switches over…",
-        "log_reconnect": "Reconnecting…",
         "log_reconnect_station": "Reconnecting for station…",
         "log_station": "Sending station command…",
-        "log_wait": "Waiting for reconnection… ({error})",
-        "no_info": "no device info received",
+        "log_gone": "Bluetooth is gone, the device may already be switching over ({error})",
         "no_url": "(unknown)",
         "title": "Pair device via Bluetooth",
         "unavailable": "Web Bluetooth is not available here. Requires HTTPS (or localhost) and Chrome/Edge.",
-        "log_device": "Device: {id}",
         "broker": "Broker",
         "wifi_psw": "Wi-Fi password",
+        "show_psw": "Show password",
         "wifi_ssid": "Wi-Fi network",
         "route_web": "This browser",
         "route_ha": "Home Assistant",
         "hint_web": "Over the Bluetooth of this device; keep it next to the battery.",
         "hint_ha": "Over the Bluetooth of Home Assistant or a Bluetooth proxy.",
-        "log_ha": "Home Assistant connects over Bluetooth; this can take over two minutes…"
+        "log_ha": "Home Assistant connects over Bluetooth…",
+        "step_retry": "No connection, attempt {value}…",
+        "step_connected": "Connected; sending Wi-Fi and broker…",
+        "step_switch": "The device switches over to Wi-Fi (max. {value} s)…",
+        "step_wait": "Waiting for the device to report to the broker (max. {value} s)…",
+        "log_psw_space": "Note: there is a space before or after the password.",
+        "refused": "the device does not get onto the Wi-Fi; check the network and the password",
+        "step_done": "Done: the device is connected."
       },
       "chart": {
         "battery": "Battery",
@@ -1635,6 +1640,12 @@
         "show_all": "All devices",
         "steering": "control",
         "ble_pair": "Pair via BLE",
+        "link_local": "Local",
+        "link_cloud": "Zendure cloud",
+        "link_ble": "Bluetooth",
+        "link_offline": "Offline",
+        "link_controller": "Regulates itself",
+        "link_nogrid": "No grid",
         "correction": "Correction",
         "empty": "No Zendure devices in the config.",
         "manual": "Manual",
@@ -1779,6 +1790,7 @@
         "solar": "Solar panels"
       },
       "error": {
+        "no_account": "first fill in the Zendure account and password and save",
         "device_exists": "This device is already added",
         "sn_missing": "Fill in the serial number",
         "switch_missing": "Choose the switch of the boiler",
@@ -1863,6 +1875,12 @@
       },
       "log": {
         "seg_writes": "Writes",
+        "connection": "Connection",
+        "link_offline": "Offline",
+        "link_local": "Local (broker)",
+        "link_zensdk": "Local (zenSDK)",
+        "link_cloud": "Zendure cloud, not paired locally yet",
+        "link_ble": "Bluetooth",
         "seg_check": "Plan",
         "check": "Plan against reality",
         "check_hint": "expected at midnight / measured (difference)",

@@ -112,8 +112,7 @@ class Distribution(EntityDevice):
         ConfigField("p1_source", {"select": {"options": [{"value": "auto", "label": "auto"}, {"value": "total", "label": "total"}, {"value": "pair", "label": "consumed + produced"}]}}, cast=str, required=False),
         ConfigField("p1_total", {"entity": {"domain": "sensor", "device_class": "power"}}, cast=str, required=False, visible_when={"p1_source": "total"}),
         *(ConfigField(k, {"entity": {"domain": "sensor", "device_class": "power"}}, cast=str, required=False, visible_when={"p1_source": "pair"}) for k in ("p1_consumed", "p1_produced")),
-        ConfigField("diagnostics", {"boolean": {}}, cast=bool, required=False),
-        ConfigField("log_level", {"select": {"options": [{"value": "default", "label": "default"}, {"value": "info", "label": "info"}, {"value": "debug", "label": "debug"}]}}, cast=str, required=False, visible_when={"diagnostics": True}),
+        ConfigField("log_level", {"select": {"options": [{"value": "default", "label": "default"}, {"value": "info", "label": "info"}, {"value": "debug", "label": "debug"}]}}, cast=str, required=False),
         *(ConfigField(k, {"entity": {}}, readonly=True) for k in ("mode", "manual_power", "setpoint_correction", "soc", "available_kwh", "capacity_kwh", "charge_power", "discharge_power", "charge_power_aggr", "discharge_power_aggr", "grid_import", "grid_export", "grid_l1", "grid_l2", "grid_l3", "optimize", "savings_today", "cost_today", "cost_expected")),
     ]
 
@@ -123,7 +122,6 @@ class Distribution(EntityDevice):
         self.p1_device: str = ""
         self.p1_source: str = "auto"  # auto derives the total from the meter, total and pair take the user's own entities
         self.p1_total = self.p1_consumed = self.p1_produced = ""
-        self.diagnostics: bool = False  # the diagnostics tab in the panel
         self.log_level: str = "default"  # default leaves the level to Home Assistant
         self.ignored = 0.0  # W the short-load consumers draw now, set by the coordinator on every P1 tick
         self.on_save: Callable | None = None  # set by the coordinator: persists the store

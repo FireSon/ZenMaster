@@ -581,6 +581,8 @@ class ZendureDriver(Driver):
                 # otherwise the client that brought the report sends the commands, also after a reconnect made a new one.
                 # The client is kept either way: the broker messages (dev/debug, fetchHems, firmware) use it
                 d.mqtt = client
+                if userdata == ConnectionType.LOCAL:
+                    d._on_broker.set()
                 if d.connection != ConnectionType.ZENSDK:
                     d.connection = userdata
                 # a device without an address is bound to the one it connected from on the own broker

@@ -58,7 +58,7 @@ def published(body: bytes) -> tuple[str, dict]:
 
 
 async def test_known_device_gets_tls_and_its_replies() -> None:
-    device = SimpleNamespace(ip="127.0.0.1", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None)
+    device = SimpleNamespace(ip="127.0.0.1", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event())
     broker, port = await start(make_driver({"HED4NENBN470562": device}))
     try:
         reader, writer = await connect(port)
@@ -108,7 +108,7 @@ async def test_a_hyper_gets_in_with_its_older_encryption(offered, used) -> None:
 
 
 async def test_stranger_with_a_known_id_is_closed_and_pairing_opens_the_door() -> None:
-    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None)
+    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event())
     broker, port = await start(make_driver({"HED4NENBN470562": device}))
     try:
         # a known id from another address is refused, no CONNACK
@@ -128,7 +128,7 @@ async def test_stranger_with_a_known_id_is_closed_and_pairing_opens_the_door() -
 
 
 async def test_wrong_client_id_on_an_admitted_address_is_closed() -> None:
-    device = SimpleNamespace(ip="127.0.0.1", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None)
+    device = SimpleNamespace(ip="127.0.0.1", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event())
     broker, port = await start(make_driver({"HED4NENBN470562": device}))
     try:
         reader, writer = await connect(port)
@@ -142,7 +142,7 @@ async def test_wrong_client_id_on_an_admitted_address_is_closed() -> None:
 
 
 async def test_probe_admits_a_known_id_from_a_new_address() -> None:
-    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None)
+    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event())
     driver = make_driver({"HED4NENBN470562": device})
 
     async def probe(hass, ip):
@@ -160,7 +160,7 @@ async def test_probe_admits_a_known_id_from_a_new_address() -> None:
 
 
 async def test_stranger_with_a_new_id_is_discovered_as_reporting_only() -> None:
-    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None)
+    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event())
     driver = make_driver({"HED4NENBN470562": device})
     found: list = []
     driver.on_discovered = found.append
@@ -193,7 +193,7 @@ async def test_stranger_with_a_new_id_is_discovered_as_reporting_only() -> None:
 
 
 async def test_stranger_reporting_a_known_serial_does_not_take_its_address() -> None:
-    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None)
+    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event())
     broker, port = await start(make_driver({"HED4NENBN470562": device}))
     try:
         reader, writer = await connect(port)
@@ -220,7 +220,7 @@ async def test_newcomer_without_an_address_is_bound_to_its_connection() -> None:
 
         # the coordinator built the discovered device without an address; its next messages bind it to the connection's, persisted once
         changes: list = []
-        device = SimpleNamespace(ip=None, device_key="Nw7dEv01", prodkey="65174u", connection=0, mqtt=None, config_changed=lambda: changes.append(1))
+        device = SimpleNamespace(ip=None, device_key="Nw7dEv01", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event(), config_changed=lambda: changes.append(1))
         device.title, device.set_ip = "newcomer", lambda ip: ZendureDevice.set_ip(device, ip)  # the real rule on the stand-in
         driver.devices["HNEW00000000001"] = device
         for n in (1, 2):
@@ -240,7 +240,7 @@ async def test_newcomer_without_an_address_is_bound_to_its_connection() -> None:
 
 async def test_device_with_an_address_keeps_it() -> None:
     changes: list = []
-    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, config_changed=lambda: changes.append(1))
+    device = SimpleNamespace(ip="10.0.0.9", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event(), config_changed=lambda: changes.append(1))
     broker, port = await start(make_driver({"HED4NENBN470562": device}))
     try:
         broker.pair("Cd3wbW9V")

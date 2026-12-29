@@ -1403,6 +1403,10 @@
         "name": "Hasło",
         "description": "Hasło aplikacji Zendure; zapisane w Home Assistant"
       },
+      "firmware_checked": {
+        "name": "Firmware sprawdzony",
+        "description": "Kiedy ostatnio pobrano listę firmware z konta; odbywa się to automatycznie co 30 dni"
+      },
       "broker_host": {
         "name": "Broker",
         "description": "Dokąd raportują urządzenia: sam Home Assistant, na własnym adresie LAN"
@@ -1439,10 +1443,6 @@
         "name": "Dziennik MQTT",
         "description": "Zapisuje każdą surową wiadomość MQTT, z zamaskowanymi sekretami, do zenmaster_mqtt.jsonl w folderze konfiguracji Home Assistant (20 MB na plik, zachowywane 3 stare pliki)"
       },
-      "diagnostics": {
-        "name": "Diagnostyka",
-        "description": "Pokazuje kartę Diagnostyka w panelu, z wierszami dziennika ZenMaster."
-      },
       "log_level": {
         "name": "Poziom logowania",
         "description": "Co ZenMaster zapisuje w dzienniku. Default zostawia to Home Assistant (ostrzeżenia i błędy); info i debug zapisują więcej, także do pliku dziennika Home Assistant."
@@ -1470,6 +1470,7 @@
       "solar": "Słońce"
     },
     "button": {
+      "firmware_check": "Sprawdź firmware",
       "detect_phase": "Ustal fazę z historii",
       "request_code": "Poproś o kod"
     },
@@ -1559,26 +1560,30 @@
         "log_broker": "Broker: {url}",
         "log_connected": "Połączono: {name}",
         "log_connecting": "Łączenie… (wybierz urządzenie w przeglądarce)",
-        "log_done": "Gotowe: urządzenie pojawi się, gdy tylko zgłosi się do brokera.",
         "log_error": "Błąd: {error}",
         "log_provisioned": "Konfiguracja wysłana; czekam 25 s, aż urządzenie się przełączy…",
-        "log_reconnect": "Ponowne łączenie…",
         "log_reconnect_station": "Ponowne łączenie dla trybu station…",
         "log_station": "Wysyłanie polecenia station…",
-        "log_wait": "Czekam na ponowne połączenie… ({error})",
-        "no_info": "nie otrzymano informacji o urządzeniu",
+        "log_gone": "Bluetooth zniknął, urządzenie może się już przełączać ({error})",
         "no_url": "(nieznany)",
         "title": "Parowanie urządzenia przez Bluetooth",
         "unavailable": "Web Bluetooth nie jest tu dostępny. Wymaga HTTPS (lub localhost) i Chrome/Edge.",
-        "log_device": "Urządzenie: {id}",
         "broker": "Broker",
         "wifi_psw": "Hasło Wi-Fi",
+        "show_psw": "Pokaż hasło",
         "wifi_ssid": "Sieć Wi-Fi",
         "route_web": "Ta przeglądarka",
         "route_ha": "Home Assistant",
         "hint_web": "Przez Bluetooth tego urządzenia; trzymaj je obok baterii.",
         "hint_ha": "Przez Bluetooth Home Assistant lub proxy Bluetooth.",
-        "log_ha": "Home Assistant łączy się przez Bluetooth; może to potrwać ponad dwie minuty…"
+        "log_ha": "Home Assistant łączy się przez Bluetooth…",
+        "step_retry": "Brak połączenia, próba {value}…",
+        "step_connected": "Połączono; wysyłanie Wi-Fi i brokera…",
+        "step_switch": "Urządzenie przełącza się na Wi-Fi (maks. {value} s)…",
+        "step_wait": "Czekam, aż urządzenie zgłosi się do brokera (maks. {value} s)…",
+        "log_psw_space": "Uwaga: przed hasłem lub po nim jest spacja.",
+        "refused": "urządzenie nie łączy się z Wi-Fi; sprawdź sieć i hasło",
+        "step_done": "Gotowe: urządzenie jest połączone."
       },
       "chart": {
         "battery": "Bateria",
@@ -1635,6 +1640,12 @@
         "show_all": "Wszystkie urządzenia",
         "steering": "regulacja",
         "ble_pair": "Paruj przez BLE",
+        "link_local": "Lokalnie",
+        "link_cloud": "Chmura Zendure",
+        "link_ble": "Bluetooth",
+        "link_offline": "Offline",
+        "link_controller": "Reguluje się samo",
+        "link_nogrid": "Brak sieci",
         "correction": "Korekta",
         "empty": "Brak urządzeń Zendure w konfiguracji.",
         "manual": "Ręcznie",
@@ -1779,6 +1790,7 @@
         "solar": "Panele PV"
       },
       "error": {
+        "no_account": "najpierw podaj konto Zendure i hasło, a następnie zapisz",
         "device_exists": "To urządzenie jest już dodane",
         "sn_missing": "Wpisz numer seryjny",
         "switch_missing": "Wybierz przełącznik bojlera",
@@ -1788,6 +1800,12 @@
       },
       "log": {
         "seg_writes": "Zapisy",
+        "connection": "Połączenie",
+        "link_offline": "Offline",
+        "link_local": "Lokalnie (broker)",
+        "link_zensdk": "Lokalnie (zenSDK)",
+        "link_cloud": "Chmura Zendure, jeszcze niesparowane lokalnie",
+        "link_ble": "Bluetooth",
         "seg_check": "Plan",
         "check": "Plan a rzeczywistość",
         "check_hint": "oczekiwane o północy / zmierzone (różnica)",

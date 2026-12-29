@@ -11,7 +11,7 @@ export function setWsTransport(fn: WsSend): void {
   wsSend = fn;
 }
 
-type WsSubscribe = (onEvent: () => void) => Promise<() => void>;
+type WsSubscribe = (onEvent: (event: any) => void, message: Record<string, unknown>, resubscribe?: boolean) => Promise<() => void>;
 let wsSubscribe: WsSubscribe | null = null;
 // Called by the HA panel entry with hass.connection.subscribeMessage (push). Null in standalone/HTTP mode.
 export function setWsSubscribe(fn: WsSubscribe): void {
@@ -80,5 +80,8 @@ export const api = {
   command: (cmd: string, payload?: Record<string, unknown>) => call<{ ok: boolean; patch?: Record<string, unknown> }>(cmd, payload),
   // push: subscribe to "plan updated" events; returns an unsubscribe fn, or null in standalone mode.
   subscribePlan: (onEvent: () => void): Promise<() => void> | null =>
-    wsSubscribe ? wsSubscribe(onEvent) : null,
+    wsSubscribe ? wsSubscribe(onEvent, { type: 'zenmaster/subscribe_plan' }) : null,
+  // pairs a device over Home Assistant's Bluetooth; each step comes in as an event, and a lost connection never starts it again
+  provision: (payload: { sn: string; ssid: string; password: string }, onStep: (event: { step: string; value: number }) => void): Promise<unknown> =>
+    wsSubscribe ? wsSubscribe(onStep, { type: 'zenmaster/zendure_provision', ...payload }, false) : call('zendure_provision', payload),
 };

@@ -201,32 +201,82 @@ def provision(monkeypatch, device, scanners: int = 1, sn: str = "AB3CD9") -> lis
     monkeypatch.setattr(websocket, "HomeAssistantError", ProvisionError)
     monkeypatch.setattr(websocket.bluetooth, "async_scanner_count", lambda hass, connectable: scanners)
     coord = types.SimpleNamespace(distribution=None, drivers={"zendure": types.SimpleNamespace(devices={"AB3CD9": device})})
+    monkeypatch.setattr(websocket.websocket_api, "event_message", lambda _id, event: event)
     connection = Connection()
+    connection.send_message = connection.results.append
     hass = types.SimpleNamespace(data={DOMAIN: {"entry": coord}})
     asyncio.run(websocket.ws_zendure_provision(hass, connection, {"id": 1, "sn": sn, "ssid": "home", "password": "s3cret-wifi"}))
     return connection.results
 
 
 def test_the_pairing_screen_provisions_a_device_over_the_bluetooth_of_home_assistant(monkeypatch) -> None:
-    # the device gets the network and the password as typed; its own error comes back as the answer
+    # the device gets the network and the password as typed; its steps come before the answer, its own error is the answer
     calls: list = []
 
-    async def ok(ssid, password):
+    async def ok(ssid, password, step):
         calls.append((ssid, password))
+        step("switch", 25)
 
-    async def unreachable(ssid, password):
+    async def unreachable(ssid, password, step):
         raise ProvisionError("SF800: not reachable over Bluetooth")
 
-    assert provision(monkeypatch, types.SimpleNamespace(provision=ok)) == [{"ok": True}]
+    assert provision(monkeypatch, types.SimpleNamespace(provision=ok)) == [{"step": "switch", "value": 25}, {"ok": True}]
     assert calls == [("home", "s3cret-wifi")]
     assert provision(monkeypatch, types.SimpleNamespace(provision=unreachable)) == [{"error": "failed", "message": "SF800: not reachable over Bluetooth"}]
+
+
+def test_the_pairing_screen_hears_whether_the_device_arrived(monkeypatch) -> None:
+    # after the browser's Bluetooth: what was on the broker before does not count, the device's own error is the answer
+    monkeypatch.setattr(websocket, "HomeAssistantError", ProvisionError)
+
+    async def scenario() -> None:
+        async def arrived():
+            assert not device._on_broker.is_set()
+
+        async def gone():
+            raise ProvisionError("SF800: not on the broker or the network")
+
+        device = types.SimpleNamespace(arrived=arrived, _on_broker=asyncio.Event())
+        device._on_broker.set()
+        hass = types.SimpleNamespace(data={DOMAIN: {"entry": types.SimpleNamespace(distribution=None, drivers={"zendure": types.SimpleNamespace(devices={"AB3CD9": device})})}})
+        connection = Connection()
+        await websocket.ws_zendure_arrived(hass, connection, {"id": 1, "sn": "AB3CD9"})
+        device.arrived = gone
+        for sn in ("AB3CD9", "unknown"):
+            await websocket.ws_zendure_arrived(hass, connection, {"id": 1, "sn": sn})
+        assert connection.results == [{"ok": True}, {"error": "failed", "message": "SF800: not on the broker or the network"}, {"error": "not_found", "message": "zendure"}]
+
+    asyncio.run(scenario())
+
+
+def test_the_firmware_check_button_fetches_the_list_now(monkeypatch) -> None:
+    # without an account nothing is asked; a check answers with its time, a refused login with its reason
+    asked: list = []
+
+    async def refresh(driver):
+        asked.append(driver)
+        if driver.account_psw == "wrong":
+            raise ValueError("login refused")
+        driver.firmware_checked = 1234.0
+
+    async def scenario():
+        driver = types.SimpleNamespace(account="", account_psw="", firmware_checked=0.0)
+        hass = types.SimpleNamespace(data={DOMAIN: {"entry": types.SimpleNamespace(distribution=None, drivers={"zendure": driver})}})
+        connection = Connection()
+        for account, psw in (("", ""), ("me@example.com", "pw"), ("me@example.com", "wrong")):
+            driver.account, driver.account_psw = account, psw
+            await websocket.ws_firmware_check(hass, connection, {"id": 1})
+        assert connection.results == [{"error": "no_account", "message": "no_account"}, {"ok": True, "patch": {"firmware_checked": 1234.0}}, {"error": "failed", "message": "login refused"}] and len(asked) == 2
+
+    monkeypatch.setattr(websocket, "firmware_refresh", refresh)
+    asyncio.run(scenario())
 
 
 def test_provisioning_is_refused_without_a_device_or_a_connectable_adapter(monkeypatch) -> None:
     # an unknown serial and a Home Assistant without a connectable adapter or proxy are answered at once, the device is not asked
     calls: list = []
 
-    async def ok(ssid, password):
+    async def ok(ssid, password, step):
         calls.append((ssid, password))
 
     assert provision(monkeypatch, types.SimpleNamespace(provision=ok), sn="unknown") == [{"error": "not_found", "message": "zendure"}]

@@ -1,6 +1,6 @@
 # The panel
 
-ZenMaster adds its own panel to the Home Assistant sidebar, with five tabs: **Planning**, **Devices**, **Solar**, **History** and **Settings**, and a sixth, **Diagnostics**, that you turn on yourself.
+ZenMaster adds its own panel to the Home Assistant sidebar, with six tabs: **Planning**, **Devices**, **Solar**, **History**, **Settings** and **Diagnostics**.
 
 ![The planning tab](https://raw.githubusercontent.com/FireSon/ZenMaster/main/docs/planning.png)
 
@@ -66,11 +66,11 @@ The panel and the settings are available in Dutch, English, German, French and P
 
 ## Diagnostics
 
-The **Diagnostics** tab is hidden until you turn on *Diagnostics* on the ZenMaster card of the Settings tab. A selector at the top right switches between four parts: events, writes, plan and log. The log holds the last 2000 log lines of ZenMaster, newest first, with a button that copies them for an issue.
+A selector at the top right of the **Diagnostics** tab switches between four parts: events, writes, plan and log. The log holds the last 2000 log lines of ZenMaster, newest first, with a button that copies them for an issue.
 
 The **events** are: the solver ran, the mode was set by you or by the solver, a Zendure battery went offline or came back, is still offline, got a new address, was found or moved to the own broker, the MQTT connection opened or closed, the tail of a battery's charge to full was learned, and which entities of the P1 meter were taken for the grid total and the phases. Events are always kept, whatever the log level.
 
-**Writes** is a table of the last 24 hours per Zendure device: the commands sent over zenSDK, how many the device rejected, the failed zenSDK rounds, the commands sent over MQTT and over Bluetooth, and the last error. MQTT and Bluetooth have no answer, so there only what was sent is counted. The counts start again after a restart of Home Assistant.
+**Writes** is a table per Zendure device: how it is connected now (local over the broker or zenSDK, the Zendure cloud, Bluetooth or offline) and, over the last 24 hours, the commands sent over zenSDK, how many the device rejected, the failed zenSDK rounds, the commands sent over MQTT and over Bluetooth, and the last error. MQTT and Bluetooth have no answer, so there only what was sent is counted. The counts start again after a restart of Home Assistant.
 
 **Plan against reality** holds per day what the plan at midnight expected of that day next to what was measured: house use, solar, import, export and cost, with the difference. It fills from the first midnight after the update, and a day on which Home Assistant started later has no plan.
 

@@ -1403,6 +1403,10 @@
         "name": "Wachtwoord",
         "description": "Wachtwoord van de Zendure-app; staat opgeslagen in Home Assistant"
       },
+      "firmware_checked": {
+        "name": "Firmware gecontroleerd",
+        "description": "Wanneer de firmwarelijst van het account voor het laatst is opgehaald; dat gebeurt vanzelf elke 30 dagen"
+      },
       "broker_host": {
         "name": "Broker",
         "description": "Waar de devices rapporteren: Home Assistant zelf, op zijn eigen LAN-adres"
@@ -1439,10 +1443,6 @@
         "name": "MQTT-log",
         "description": "Schrijft elk ruw MQTT-bericht, met geheimen gemaskeerd, naar zenmaster_mqtt.jsonl in de configmap van Home Assistant (20 MB per bestand, 3 oude bestanden bewaard)"
       },
-      "diagnostics": {
-        "name": "Diagnose",
-        "description": "Toont het tabblad Diagnose in het paneel, met de logregels van ZenMaster."
-      },
       "log_level": {
         "name": "Logniveau",
         "description": "Wat ZenMaster logt. Default laat het aan Home Assistant (waarschuwingen en fouten); info en debug loggen meer, ook naar het logbestand van Home Assistant."
@@ -1470,6 +1470,7 @@
       "solar": "Zon"
     },
     "button": {
+      "firmware_check": "Firmware controleren",
       "detect_phase": "Bepaal fase uit de historie",
       "request_code": "Vraag code aan"
     },
@@ -1559,26 +1560,30 @@
         "log_broker": "Broker: {url}",
         "log_connected": "Verbonden: {name}",
         "log_connecting": "Verbinden… (kies het apparaat in de browser)",
-        "log_done": "Klaar: het apparaat verschijnt zodra het zich op de broker meldt.",
         "log_error": "Fout: {error}",
         "log_provisioned": "Provisioning verstuurd; 25 s wachten terwijl het apparaat omschakelt…",
-        "log_reconnect": "Herverbinden…",
         "log_reconnect_station": "Herverbinden voor station…",
         "log_station": "Station-command versturen…",
-        "log_wait": "Wacht op herverbinding… ({error})",
-        "no_info": "geen device-info ontvangen",
+        "log_gone": "Bluetooth is weg, het apparaat schakelt mogelijk al om ({error})",
         "no_url": "(onbekend)",
         "title": "Apparaat koppelen via Bluetooth",
         "unavailable": "Web Bluetooth is hier niet beschikbaar. Vereist HTTPS (of localhost) en Chrome/Edge.",
-        "log_device": "Apparaat: {id}",
         "broker": "Broker",
         "wifi_psw": "Wifi-wachtwoord",
+        "show_psw": "Wachtwoord tonen",
         "wifi_ssid": "Wifi-netwerk",
         "route_web": "Deze browser",
         "route_ha": "Home Assistant",
         "hint_web": "Via de Bluetooth van dit apparaat; houd het naast de accu.",
         "hint_ha": "Via de Bluetooth van Home Assistant of een Bluetooth-proxy.",
-        "log_ha": "Home Assistant verbindt via Bluetooth; dit kan ruim twee minuten duren…"
+        "log_ha": "Home Assistant verbindt via Bluetooth…",
+        "step_retry": "Geen verbinding, poging {value}…",
+        "step_connected": "Verbonden; wifi en broker versturen…",
+        "step_switch": "Het apparaat schakelt over naar wifi (max. {value} s)…",
+        "step_wait": "Wachten tot het apparaat zich op de broker meldt (max. {value} s)…",
+        "log_psw_space": "Let op: er staat een spatie voor of achter het wachtwoord.",
+        "refused": "het apparaat komt niet op de wifi; controleer het netwerk en het wachtwoord",
+        "step_done": "Klaar: het apparaat is verbonden."
       },
       "chart": {
         "battery": "Accu",
@@ -1635,6 +1640,12 @@
         "show_all": "Alle apparaten",
         "steering": "sturing",
         "ble_pair": "BLE koppelen",
+        "link_local": "Lokaal",
+        "link_cloud": "Zendure-cloud",
+        "link_ble": "Bluetooth",
+        "link_offline": "Offline",
+        "link_controller": "Regelt zichzelf",
+        "link_nogrid": "Geen net",
         "correction": "Correctie",
         "empty": "Geen Zendure-devices in de config.",
         "manual": "Handmatig",
@@ -1779,6 +1790,7 @@
         "solar": "Zonnepanelen"
       },
       "error": {
+        "no_account": "vul eerst het Zendure-account en wachtwoord in en sla op",
         "device_exists": "Dit apparaat is al toegevoegd",
         "sn_missing": "Vul het serienummer in",
         "switch_missing": "Kies de schakelaar van de boiler",
@@ -1863,6 +1875,12 @@
       },
       "log": {
         "seg_writes": "Schrijfacties",
+        "connection": "Verbinding",
+        "link_offline": "Offline",
+        "link_local": "Lokaal (broker)",
+        "link_zensdk": "Lokaal (zenSDK)",
+        "link_cloud": "Zendure-cloud, nog niet lokaal gekoppeld",
+        "link_ble": "Bluetooth",
         "seg_check": "Plan",
         "check": "Plan tegenover werkelijkheid",
         "check_hint": "verwacht om middernacht / gemeten (verschil)",

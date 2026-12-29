@@ -38,6 +38,8 @@ export class ZendureBle {
       try {
         const server = await this.device!.gatt!.connect();
         const service = await server.getPrimaryService(SERVICE);
+        // the write side first: the device greets as soon as the notifications are on, and the answer needs it
+        this.writeChar = await service.getCharacteristic(CHAR_WRITE);
         const read = await service.getCharacteristic(CHAR_READ);
         read.addEventListener('characteristicvaluechanged', (e) => {
           const v = (e.target as BluetoothRemoteGATTCharacteristic).value;
@@ -46,7 +48,6 @@ export class ZendureBle {
           try { this.onMessage(JSON.parse(str)); } catch { this.onMessage({ _raw: str }); }
         });
         await read.startNotifications();
-        this.writeChar = await service.getCharacteristic(CHAR_WRITE);
         return;
       } catch (e) {
         lastErr = e;

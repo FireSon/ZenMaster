@@ -22,7 +22,7 @@ class ZenMasterPanel extends LitElement {
   protected willUpdate() {
     if (this.hass && !this._ready) {
       setWsTransport((type, payload) => this.hass.connection.sendMessagePromise({ type, ...(payload ?? {}) }));
-      setWsSubscribe((cb) => this.hass.connection.subscribeMessage(cb, { type: 'zenmaster/subscribe_plan' }));
+      setWsSubscribe((onEvent, message, resubscribe = true) => this.hass.connection.subscribeMessage(onEvent, message, { resubscribe }));
       installBaseStyle(`${STATIC_URL}/fonts`);
       this._ready = true;
     }
