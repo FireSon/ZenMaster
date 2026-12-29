@@ -85,6 +85,38 @@ async def test_install_and_progress() -> None:
         device.unload()
 
 
+async def test_an_update_that_is_not_done_yet_is_no_failure(caplog) -> None:
+    # what a SolarFlow 2400 AC sent during a good update: success False and complete 3 until it was done
+    driver = make_driver()
+    driver.hass.loop = asyncio.get_running_loop()
+    device = make_solarflow(driver)
+    client = Client()
+
+    async def fetch(entry):
+        pass
+
+    def message(topic: str, payload: dict) -> None:
+        driver._on_device_message(client, ConnectionType.LOCAL, f"/65174u/Cd3wbW9V/firmware/{topic}", "65174u", "Cd3wbW9V", f"firmware/{topic}", payload)
+
+    driver.catalog.fetch = fetch
+    driver.catalog.entries = {device.sn: ENTRY}
+    try:
+        message("report", {"modules": [{"module": "ESP32", "version": 12306}]})
+        entity = device.entities["firmware"]
+        install = asyncio.create_task(entity.async_install(None, False))
+        await asyncio.sleep(0)
+        for topic, payload in (("upgrade/progress", {"success": False, "complete": 3, "errorReason": ""}), ("download/progress", {"success": False, "errorReason": ""}), ("upgrade/progress", {"success": False, "complete": 3, "errorReason": ""}), ("download/progress", {"success": True})):
+            message(topic, {"module": "ESP32", **payload})
+            await asyncio.sleep(0)
+            assert entity._attr_in_progress and not install.done()
+        message("upgrade/progress", {"module": "ESP32", "success": True, "complete": 1})
+        await asyncio.wait_for(install, 1)
+        assert not entity._attr_in_progress and not driver.ota_watch and "failed" not in caplog.text
+    finally:
+        local_api.unload(driver)
+        device.unload()
+
+
 async def test_a_failed_or_silent_update_ends_with_a_warning(caplog, monkeypatch) -> None:
     driver = make_driver()
     driver.hass.loop = asyncio.get_running_loop()

@@ -200,9 +200,9 @@ def device_message(driver: ZendureDriver, d: Any, client: Any, prodkey: str, dev
                 _firmware_show(driver, d)
 
         case "firmware/download/progress" | "firmware/upgrade/progress":
-            # complete 1 ends the update well, complete 2 or a refusal as failed; anything else is progress
-            failed = payload.get("complete") == 2 or not payload.get("success", True)
-            if failed or payload.get("complete"):
+            # complete 1 ends the update well, complete 2 or a reason as failed; anything else is progress: success stays False until it is done
+            failed = payload.get("complete") == 2 or bool(payload.get("errorReason"))
+            if failed or payload.get("complete") == 1:
                 _LOGGER.info("Zendure firmware %s on %s: %s", topic, d.name, {k: payload.get(k) for k in ("module", "success", "complete", "errorReason")})
                 _firmware_end(driver, d, (payload.get("errorReason") or topic) if failed else None)
             else:
