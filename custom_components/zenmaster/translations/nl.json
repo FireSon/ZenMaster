@@ -1576,6 +1576,8 @@
         "step_connected": "Verbonden; wifi en broker versturen…",
         "step_switch": "Het apparaat schakelt over naar wifi (max. {value} s)…",
         "step_wait": "Wachten tot het apparaat zich op de broker meldt (max. {value} s)…",
+        "log_psw_space": "Let op: er staat een spatie voor of achter het wachtwoord.",
+        "refused": "het apparaat komt niet op de wifi; controleer het netwerk en het wachtwoord",
         "step_done": "Klaar: het apparaat is verbonden."
       },
       "chart": {

@@ -1576,6 +1576,8 @@
         "step_connected": "Verbunden; WLAN und Broker werden gesendet…",
         "step_switch": "Das Gerät schaltet auf WLAN um (max. {value} s)…",
         "step_wait": "Warten, bis sich das Gerät beim Broker meldet (max. {value} s)…",
+        "log_psw_space": "Achtung: vor oder nach dem Passwort steht ein Leerzeichen.",
+        "refused": "das Gerät kommt nicht ins WLAN; Netzwerk und Passwort prüfen",
         "step_done": "Fertig: das Gerät ist verbunden."
       },
       "chart": {

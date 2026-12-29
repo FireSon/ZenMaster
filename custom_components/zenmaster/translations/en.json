@@ -1576,6 +1576,8 @@
         "step_connected": "Connected; sending Wi-Fi and broker…",
         "step_switch": "The device switches over to Wi-Fi (max. {value} s)…",
         "step_wait": "Waiting for the device to report to the broker (max. {value} s)…",
+        "log_psw_space": "Note: there is a space before or after the password.",
+        "refused": "the device does not get onto the Wi-Fi; check the network and the password",
         "step_done": "Done: the device is connected."
       },
       "chart": {

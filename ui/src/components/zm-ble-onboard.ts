@@ -14,6 +14,10 @@ const STEPS: Record<string, string> = {
   wait: 'Wachten tot het apparaat zich op de broker meldt (max. {value} s)…',
 };
 
+// the text of an error; a connection to Home Assistant that is lost holds it one level deeper
+const reason = (e: any): string => e?.message ?? e?.error?.message ?? String(e);
+const CONNECTION_LOST = 3;  // its code in home-assistant-js-websocket
+
 // BLE onboarding: provisions a Zendure (WiFi + MQTT broker) over Web Bluetooth or over Home Assistant's own Bluetooth, then registers it.
 // The broker is ZenMaster's own (or the configured one); the network name and password are typed here and not stored in HA.
 export class ZmBleOnboard extends LitElement {
@@ -77,19 +81,27 @@ export class ZmBleOnboard extends LitElement {
 
   private async _start() {
     this._busy = true; this._log = []; this._done = false;
+    // the keyboard of a phone leaves a space behind a word, which is not seen in the field and names another network
+    this._ssid = this._ssid.trim();
     const iotUrl = this._iotUrl, ssid = this._ssid, pwd = this._pwd;
+    if (pwd !== pwd.trim()) this._say(t('ui.ble.log_psw_space', 'Let op: er staat een spatie voor of achter het wachtwoord.'));
     try { localStorage.setItem('zm-ble-ssid', ssid); localStorage.setItem('zm-ble-psw', pwd); } catch { /* private window */ }
     if (this._route === 'ha') return this._startHa(ssid, pwd);
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     const token = Array.from({ length: 16 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     let paired = '';
+    // the device answers the network with a result: anything but 0 is that it did not get onto it, which ends the waiting
+    let refuse: (e: Error) => void = () => {};
+    const refused = new Promise<never>((_, reject) => (refuse = reject));
+    refused.catch(() => undefined);
     // what goes to the device, with the Wi-Fi password and the token masked, so the log can be shown or shared
     this._ble.onSend = (m) => this._say('→ ' + JSON.stringify(m, (k, v) => (k === 'password' || k === 'token' ? '***' : v)));
     this._ble.onMessage = (m) => {
       // the own broker lets this device in from its new address for 10 minutes
       if (m?.deviceId && m.deviceId !== paired) { paired = m.deviceId; void api.command('zendure_pair', { device_id: paired }).catch(() => undefined); }
       if (m?.method === 'BLESPP') void this._ble.write({ method: 'BLESPP_OK' });
+      if (m?.method === 'Token' && m.result) refuse(new Error(t('ui.ble.refused', 'het apparaat komt niet op de wifi; controleer het netwerk en het wachtwoord')));
       this._say('← ' + (typeof m === 'string' ? m : JSON.stringify(m)));
     };
     try {
@@ -108,20 +120,34 @@ export class ZmBleOnboard extends LitElement {
         this._say(t('ui.ble.log_station', 'Station-command versturen…'));
         await this._ble.write({ messageId: 1003, method: 'station' });
       } catch (e: any) {
-        this._say(t('ui.ble.log_gone', 'Bluetooth is weg, het apparaat schakelt mogelijk al om ({error})', { error: e?.message ?? e }));
+        this._say(t('ui.ble.log_gone', 'Bluetooth is weg, het apparaat schakelt mogelijk al om ({error})', { error: reason(e) }));
       }
       this._say(t('ui.ble.log_provisioned', 'Provisioning verstuurd; 25 s wachten terwijl het apparaat omschakelt…'));
-      await sleep(25000);
+      await Promise.race([sleep(25000), refused]);
       // done once Home Assistant sees the device on the broker or the network
       this._say(t('ui.ble.step_wait', STEPS.wait, { value: 90 }));
-      await api.command('zendure_arrived', { sn: this.sn });
+      await Promise.race([this._arrived(), refused]);
       this._say(t('ui.ble.step_done', 'Klaar: het apparaat is verbonden.'));
       this._done = true;
     } catch (e: any) {
-      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: e?.message ?? String(e) }));
+      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: reason(e) }));
     } finally {
       this._ble.disconnect();
       this._busy = false;
+    }
+  }
+
+  // answers once Home Assistant sees the device; a connection to Home Assistant lost meanwhile, as when the phone sleeps, is asked again
+  private async _arrived() {
+    const deadline = Date.now() + 90000;
+    for (;;) {
+      try {
+        await api.command('zendure_arrived', { sn: this.sn });
+        return;
+      } catch (e: any) {
+        if (e?.error?.code !== CONNECTION_LOST || Date.now() > deadline) throw e;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
     }
   }
 
@@ -139,7 +165,7 @@ export class ZmBleOnboard extends LitElement {
       this._say(t('ui.ble.step_done', 'Klaar: het apparaat is verbonden.'));
       this._done = true;
     } catch (e: any) {
-      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: e?.message ?? String(e) }));
+      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: reason(e) }));
     } finally {
       clearInterval(timer);
       this._seconds = null;

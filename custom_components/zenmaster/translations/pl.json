@@ -1576,6 +1576,8 @@
         "step_connected": "Połączono; wysyłanie Wi-Fi i brokera…",
         "step_switch": "Urządzenie przełącza się na Wi-Fi (maks. {value} s)…",
         "step_wait": "Czekam, aż urządzenie zgłosi się do brokera (maks. {value} s)…",
+        "log_psw_space": "Uwaga: przed hasłem lub po nim jest spacja.",
+        "refused": "urządzenie nie łączy się z Wi-Fi; sprawdź sieć i hasło",
         "step_done": "Gotowe: urządzenie jest połączone."
       },
       "chart": {

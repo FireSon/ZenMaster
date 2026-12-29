@@ -1576,6 +1576,8 @@
         "step_connected": "Connecté ; envoi du Wi-Fi et du broker…",
         "step_switch": "L'appareil bascule vers le Wi-Fi (max. {value} s)…",
         "step_wait": "Attente que l'appareil se signale au broker (max. {value} s)…",
+        "log_psw_space": "Attention : il y a une espace avant ou après le mot de passe.",
+        "refused": "l'appareil ne se connecte pas au Wi-Fi ; vérifiez le réseau et le mot de passe",
         "step_done": "Terminé : l'appareil est connecté."
       },
       "chart": {
