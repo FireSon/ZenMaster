@@ -54,7 +54,7 @@ export class ZmBleOnboard extends LitElement {
       .tabs button[aria-selected='true'] { background: var(--zm-primary); color: #fff; }
       .tabs button:disabled { opacity: 0.45; cursor: default; }
       .hint { font-family: var(--zm-font-body); font-size: var(--zm-fs-m); color: var(--zm-text-dim); margin: 4px 0 12px; word-break: break-all; }
-      input.zin { width: 100%; background: var(--zm-card); color: var(--zm-text); border: 1px solid var(--zm-border); border-radius: 7px; font-family: var(--zm-font-body); font-weight: 700; font-size: var(--zm-fs-m); padding: 4px 9px; text-align: right; box-sizing: border-box; }
+      input.zin { width: 100%; background: var(--zm-card); color: var(--zm-text); border: 1px solid var(--zm-border); border-radius: 7px; font-family: var(--zm-font-body); font-weight: 700; font-size: var(--zm-fs-m); padding: 4px 9px; box-sizing: border-box; }
       .btn { width: 100%; border: none; border-radius: 11px; background: var(--zm-primary); color: #fff; font-family: var(--zm-font-display); font-weight: 600; font-size: var(--zm-fs-m); padding: 11px; cursor: pointer; box-shadow: 0 2px 8px var(--zm-primary-soft); }
       .btn:disabled { opacity: 0.5; cursor: default; }
       .log { margin-top: 12px; max-height: 220px; overflow: auto; background: var(--zm-card-2); border-radius: 10px; padding: 8px 10px; font-family: ui-monospace, monospace; font-size: var(--zm-fs-s); color: var(--zm-text-dim); white-space: pre-wrap; word-break: break-all; }
