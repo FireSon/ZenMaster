@@ -1573,7 +1573,12 @@
         "log_device": "Apparaat: {id}",
         "broker": "Broker",
         "wifi_psw": "Wifi-wachtwoord",
-        "wifi_ssid": "Wifi-netwerk"
+        "wifi_ssid": "Wifi-netwerk",
+        "route_web": "Deze browser",
+        "route_ha": "Home Assistant",
+        "hint_web": "Via de Bluetooth van dit apparaat; houd het naast de accu.",
+        "hint_ha": "Via de Bluetooth van Home Assistant of een Bluetooth-proxy.",
+        "log_ha": "Home Assistant verbindt via Bluetooth; dit kan ruim twee minuten duren…"
       },
       "chart": {
         "battery": "Accu",
@@ -1636,7 +1641,6 @@
         "max_grid": "Max net",
         "by_solver": "solver",
         "mode": "Modus",
-        "pair": "Koppelen",
         "tile_in": "In",
         "tile_out": "Uit",
         "tile_solar": "Zon",

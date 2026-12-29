@@ -190,3 +190,45 @@ def test_an_electric_boiler_needs_its_switch() -> None:
         assert connection.results[0]["errors"] == ["switch_missing"]
 
     asyncio.run(scenario())
+
+
+class ProvisionError(Exception):
+    """Stands in for HomeAssistantError, which the test stubs do not make an exception."""
+
+
+def provision(monkeypatch, device, scanners: int = 1, sn: str = "AB3CD9") -> list:
+    # one provision command from the pairing screen for a fleet with this one device, the answers it gets
+    monkeypatch.setattr(websocket, "HomeAssistantError", ProvisionError)
+    monkeypatch.setattr(websocket.bluetooth, "async_scanner_count", lambda hass, connectable: scanners)
+    coord = types.SimpleNamespace(distribution=None, drivers={"zendure": types.SimpleNamespace(devices={"AB3CD9": device})})
+    connection = Connection()
+    hass = types.SimpleNamespace(data={DOMAIN: {"entry": coord}})
+    asyncio.run(websocket.ws_zendure_provision(hass, connection, {"id": 1, "sn": sn, "ssid": "home", "password": "s3cret-wifi"}))
+    return connection.results
+
+
+def test_the_pairing_screen_provisions_a_device_over_the_bluetooth_of_home_assistant(monkeypatch) -> None:
+    # the device gets the network and the password as typed; its own error comes back as the answer
+    calls: list = []
+
+    async def ok(ssid, password):
+        calls.append((ssid, password))
+
+    async def unreachable(ssid, password):
+        raise ProvisionError("SF800: not reachable over Bluetooth")
+
+    assert provision(monkeypatch, types.SimpleNamespace(provision=ok)) == [{"ok": True}]
+    assert calls == [("home", "s3cret-wifi")]
+    assert provision(monkeypatch, types.SimpleNamespace(provision=unreachable)) == [{"error": "failed", "message": "SF800: not reachable over Bluetooth"}]
+
+
+def test_provisioning_is_refused_without_a_device_or_a_connectable_adapter(monkeypatch) -> None:
+    # an unknown serial and a Home Assistant without a connectable adapter or proxy are answered at once, the device is not asked
+    calls: list = []
+
+    async def ok(ssid, password):
+        calls.append((ssid, password))
+
+    assert provision(monkeypatch, types.SimpleNamespace(provision=ok), sn="unknown") == [{"error": "not_found", "message": "zendure"}]
+    assert provision(monkeypatch, types.SimpleNamespace(provision=ok), scanners=0) == [{"error": "no_bluetooth", "message": "Home Assistant has no Bluetooth adapter or proxy that can connect"}]
+    assert calls == []

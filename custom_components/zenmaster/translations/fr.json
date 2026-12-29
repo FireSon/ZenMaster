@@ -1573,7 +1573,12 @@
         "log_device": "Appareil : {id}",
         "broker": "Broker",
         "wifi_psw": "Mot de passe Wi-Fi",
-        "wifi_ssid": "Réseau Wi-Fi"
+        "wifi_ssid": "Réseau Wi-Fi",
+        "route_web": "Ce navigateur",
+        "route_ha": "Home Assistant",
+        "hint_web": "Par le Bluetooth de cet appareil ; gardez-le à côté de la batterie.",
+        "hint_ha": "Par le Bluetooth de Home Assistant ou un proxy Bluetooth.",
+        "log_ha": "Home Assistant se connecte par Bluetooth ; cela peut prendre plus de deux minutes…"
       },
       "chart": {
         "battery": "Batterie",
@@ -1636,7 +1641,6 @@
         "max_grid": "Réseau max",
         "by_solver": "solveur",
         "mode": "Mode",
-        "pair": "Associer",
         "tile_in": "Entrée",
         "tile_out": "Sortie",
         "tile_solar": "Solaire",

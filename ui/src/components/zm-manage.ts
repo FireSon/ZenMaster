@@ -3,7 +3,6 @@ import { property, state } from 'lit/decorators.js';
 import { tokens } from '../tokens.js';
 import { compact, phone } from '../layout.js';
 import { byKind } from '../service/drivers.js';
-import { ZendureBle } from '../service/ble.js';
 import { t } from '../service/i18n.js';
 import './zm-group.js';
 import './zm-ble-onboard.js';
@@ -40,7 +39,7 @@ export class ZmManage extends LitElement {
   @state() private _tile: any = null;  // the tile being added
   @state() private _right = false;  // the phone shows the right side
   @state() private _name = '';  // the name of a new consumer or solar group
-  @state() private _pair: string | null = null;  // the BLE name being paired
+  @state() private _pair: { name: string; sn: string } | null = null;  // the device being paired: its BLE name and its serial
   @state() private _narrow = NARROW.matches;
   private _onNarrow = () => { this._narrow = NARROW.matches; };
 
@@ -155,7 +154,7 @@ export class ZmManage extends LitElement {
     return html`
       <div class="pills">
         ${ha ? html`<a class="pill" href=${`/config/devices/device/${ha}`} @click=${this._go}>Home Assistant</a>` : nothing}
-        ${dev?.ble_name !== undefined && ZendureBle.available() ? html`<button class="pill" @click=${() => (this._pair = dev.ble_name ?? '')}>${t('ui.devices.ble_pair', 'BLE koppelen')}</button>` : nothing}
+        ${dev?.ble_name !== undefined ? html`<button class="pill" @click=${() => (this._pair = { name: dev.ble_name ?? '', sn: dev.sn ?? '' })}>${t('ui.devices.ble_pair', 'BLE koppelen')}</button>` : nothing}
       </div>
       <zm-group .entry=${entry} .fields=${this.schema?.[entry] ?? []} .config=${this.config} .hass=${this.hass} heading=${name} iconKey=${dev ? 'device' : cfg?.kind ?? 'forecast'}
         collection=${dev ? '' : 'subentries'} subentry=${kind === 'consumer' ? '' : sub} ?singleColumn=${!dev} autoEdit></zm-group>`;
@@ -193,7 +192,7 @@ export class ZmManage extends LitElement {
         </div>
       </div>
       ${this._pair !== null
-        ? html`<zm-ble-onboard .config=${this.config} .driverId=${Object.keys(byKind(this.config, 'ZendureDriver'))[0] ?? ''} .bleName=${this._pair} @close=${() => (this._pair = null)}></zm-ble-onboard>`
+        ? html`<zm-ble-onboard .config=${this.config} .driverId=${Object.keys(byKind(this.config, 'ZendureDriver'))[0] ?? ''} .bleName=${this._pair.name} .sn=${this._pair.sn} @close=${() => (this._pair = null)}></zm-ble-onboard>`
         : nothing}
     `;
   }
