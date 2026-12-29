@@ -579,12 +579,12 @@ class Distribution(EntityDevice):
         rated = optimal = weight = 0
         for d in order:
             floors[d] = self.floor(d, charging)
+            p_max = abs(d.power_profile[charging].power)
+            weights[d] = p_max * ((100 - int(d.soc)) if charging else int(d.soc) ** SOC_BALANCE)
             if d.power_actual * sign > 0:
                 running.append(d)
-                p_max = abs(d.power_profile[charging].power)
                 rated += p_max
                 optimal += p_max // 4
-                weights[d] = p_max * ((100 - int(d.soc)) if charging else int(d.soc) ** SOC_BALANCE)
                 weight += weights[d]
             else:
                 standing.append(d)
@@ -593,6 +593,7 @@ class Distribution(EntityDevice):
 
         # what the running set cannot carry inside twice its optimal band has to come from standing devices; the set never gets more than its rating
         excess = max(0, demand - 2 * optimal) if demand > RANGE_MIN else 0
+        need, carried, total = demand, rated, weight  # what the start and the stop rule below hold a device against
         demand = min(rated, demand)
 
         # each running device its share, the fullest first when charging and the emptiest first when discharging; capped at its rating and at what the rest cannot carry
@@ -604,13 +605,13 @@ class Distribution(EntityDevice):
             share = min(share, demand, p_max)
             if rated < demand - share:
                 share = min(demand - rated, demand, p_max)
-            # the first one stops once its share has stayed under STOP_MULTI times its own minimum (once when it runs alone) for long enough, and it has run RUN_MIN_S since its start
+            # the first one stops once its share has stayed under STOP_MULTI times its own minimum (once when it runs alone) for long enough, it has run RUN_MIN_S since its start and the others, if any, carry the demand without it
             if i == 0:
                 if (delta := (STOP_MULTI if len(running) > 1 else 1) * floors[d] - share) > 0:
                     self.pwr_low += delta
                 else:
                     self.pwr_low = 0
-                if self.pwr_low > p_max * (STOP_CHARGE if charging else STOP_DISCHARGE) and self.p1_time - self.run_since.get(d, 0.0) >= RUN_MIN_S:
+                if self.pwr_low > p_max * (STOP_CHARGE if charging else STOP_DISCHARGE) and self.p1_time - self.run_since.get(d, 0.0) >= RUN_MIN_S and (len(running) == 1 or need <= rated):
                     share = 0
             d.power(sign * share, self.mode)
             # a change too small to send goes to the next device; the solar a device passes is no part of the demand
@@ -625,7 +626,12 @@ class Distribution(EntityDevice):
                 break
             if d.soc_limit == (1 if charging else 2):
                 continue
+            # no start when the others carry the demand and its share would be one the stop rule ends again
+            if total and need <= carried and need * weights[d] < STOP_MULTI * floors[d] * (total + weights[d]):
+                continue
             d.power(sign * floors[d], self.mode)
+            carried += abs(d.power_profile[charging].power)
+            total += weights[d]
             self.run_since[d] = self.p1_time
             excess -= 2 * (abs(d.power_profile[charging].power) // 4)
             self.pwr_low = 0
