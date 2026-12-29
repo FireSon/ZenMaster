@@ -439,6 +439,17 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             self.power_off()
             self.on_invalidate()
 
+    def control_changed(self) -> None:
+        # switched by the user: at rest out of the fleet, or at rest back into it
+        fleet = self.driver.distribution
+        self.power_off()
+        if self.allow_control and self not in fleet.devices:
+            fleet.devices.append(self)
+            self.on_invalidate = fleet.on_invalidate
+        elif not self.allow_control and self in fleet.devices:
+            fleet.devices.remove(self)
+        fleet.on_invalidate()
+
     def update_properties(self, payload: dict, now: float) -> None:
         # update last update; only a report that carries data is a sign of life
         if payload.get("properties") or payload.get("packData"):

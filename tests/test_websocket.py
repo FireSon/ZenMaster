@@ -232,3 +232,64 @@ def test_provisioning_is_refused_without_a_device_or_a_connectable_adapter(monke
     assert provision(monkeypatch, types.SimpleNamespace(provision=ok), sn="unknown") == [{"error": "not_found", "message": "zendure"}]
     assert provision(monkeypatch, types.SimpleNamespace(provision=ok), scanners=0) == [{"error": "no_bluetooth", "message": "Home Assistant has no Bluetooth adapter or proxy that can connect"}]
     assert calls == []
+
+
+def _save_device(*saves: dict) -> types.SimpleNamespace:
+    # these saves of one battery that delivers 400 W next to another one: the devices, the fleet, and what the saves started
+    from custom_components.zenmaster.coordinator import Coordinator
+    from zendure.test_zendure import calibration_device, written
+
+    started: list = []
+
+    async def tick(rebuild: bool = False) -> None:
+        started.append(("tick", rebuild))
+
+    async def reload(_entry_id: str) -> None:
+        started.append("reload")
+
+    async def scenario() -> types.SimpleNamespace:
+        d, dist = calibration_device(50.0, days_ago=1)
+        other = types.SimpleNamespace(state=0, kwh=0.0, soc_max=90, soc_min=10, power_off=lambda: started.append("other off"))
+        dist.devices.append(other)
+        d.subentry_id, d.state = "sub1", 4
+        d.setpoint.update_value(400)
+        entry = types.SimpleNamespace(subentries={"sub1": types.SimpleNamespace(data=dict(d.subentry_data()))})
+
+        def update(entry, _sub, data: dict) -> None:
+            entry.subentries["sub1"] = types.SimpleNamespace(data=data)
+
+        def deserialize(_devices, _section, payload: dict):
+            for key, value in payload.items():
+                setattr(d, key, value)
+            return d
+
+        hass = types.SimpleNamespace(async_create_task=asyncio.get_running_loop().create_task, config_entries=types.SimpleNamespace(async_reload=reload, async_update_subentry=update))
+        coord = types.SimpleNamespace(config=types.SimpleNamespace(deserialize_poly=deserialize), devices=[d], drivers={}, prices=None, distribution=dist, entry=entry, entry_id="entry", hass=hass, _tick=tick)
+        coord.persist_device = lambda device: Coordinator.persist_device(coord, device)
+        hass.data = {DOMAIN: {"entry": coord}}
+        connection = Connection()
+        for payload in saves:
+            await websocket.ws_save_schema(hass, connection, {"id": 1, "action": "edit", "section": d.sn, "payload": payload})
+            await asyncio.sleep(0)
+        d.unload()
+        return types.SimpleNamespace(d=d, other=other, fleet=dist.devices, started=started, results=connection.results, stored=entry.subentries["sub1"].data, sent=written(d, "outputLimit"))
+
+    return asyncio.run(scenario())
+
+
+def test_control_off_takes_only_that_battery_out_without_a_reload() -> None:
+    r = _save_device({"allow_control": False})
+    assert r.fleet == [r.other] and r.sent == [0] and r.d.power_setpoint == 0
+    assert r.started == [("tick", True)] and r.results == [{"ok": True}] and r.stored["allow_control"] is False
+
+
+def test_control_on_again_puts_the_battery_back_once_at_rest() -> None:
+    r = _save_device({"allow_control": False}, {"allow_control": True})
+    assert r.fleet == [r.other, r.d] and r.sent == [0, 0] and r.d.power_setpoint == 0
+    assert r.started == [("tick", True)] * 2 and r.stored["allow_control"] is True
+
+
+def test_another_setting_still_reloads() -> None:
+    for patch in ({"ip": "192.0.2.7"}, {"ip": "192.0.2.7", "allow_control": False}):
+        r = _save_device(patch)
+        assert r.started == ["reload"] and r.d in r.fleet

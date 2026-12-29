@@ -163,7 +163,15 @@ async def ws_save_schema(hass, connection, msg):
     if device is coord.distribution or not getattr(device, "subentry_id", None):
         coord.config.serialize(device, msg["section"], coord.config.payload)
         await coord.config.save()
-    if getattr(device, "subentry_id", None) and coord.persist_device(device):
+    subentry_id = getattr(device, "subentry_id", None)
+    stored = dict(coord.entry.subentries[subentry_id].data) if subentry_id else {}
+    if subentry_id and coord.persist_device(device):
+        # only the control of a device that can switch it while it runs: it leaves or joins the fleet, the rest runs on and the LP is rebuilt
+        if hasattr(device, "control_changed") and {**stored, "allow_control": device.allow_control} == dict(coord.entry.subentries[subentry_id].data):
+            device.control_changed()
+            hass.async_create_task(coord._tick(rebuild=True))
+            connection.send_result(msg["id"], {"ok": True})
+            return
         # its connection is built with the device: a new address needs a new build, and only a reload replaces its entities with it
         hass.async_create_task(hass.config_entries.async_reload(coord.entry_id))
         connection.send_result(msg["id"], {"ok": True})
