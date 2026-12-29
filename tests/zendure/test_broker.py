@@ -38,11 +38,12 @@ async def start(driver: ZendureDriver) -> tuple[ZendureBroker, int]:
     return broker, broker.server.sockets[0].getsockname()[1]
 
 
-async def connect(port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+async def connect(port: int, ciphers: str = "DEFAULT") -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     # a device: TLS 1.2 without a certificate check, as the firmware only checks the root
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+    ctx.set_ciphers(ciphers)
     return await asyncio.open_connection("127.0.0.1", port, ssl=ctx)
 
 
@@ -86,6 +87,22 @@ async def test_known_device_gets_tls_and_its_replies() -> None:
                 break
             await asyncio.sleep(0.01)
         assert device.mqtt is None
+    finally:
+        broker.close()
+
+
+@pytest.mark.parametrize("offered, used", [
+    ("AES256-SHA256:AES256-SHA:AES128-SHA256:AES128-SHA", "AES256-SHA256"),  # what a Hyper 2000 offers, seen on the network
+    ("AES256-SHA256:ECDHE-RSA-AES128-GCM-SHA256", "ECDHE-RSA-AES128-GCM-SHA256"),  # a device that knows a newer one keeps it
+])
+async def test_a_hyper_gets_in_with_its_older_encryption(offered, used) -> None:
+    broker, port = await start(make_driver({"EE1": SimpleNamespace(ip="127.0.0.1", device_key="hyper", prodkey="gDa3tb", connection=0, mqtt=None)}))
+    try:
+        reader, writer = await connect(port, offered)
+        assert writer.get_extra_info("cipher")[0] == used
+        writer.write(packet(0x10, text("MQTT") + b"\x04\x02\x00\x1e" + text("hyper")))
+        assert await read(reader) == (0x20, b"\0\0")
+        writer.close()
     finally:
         broker.close()
 
