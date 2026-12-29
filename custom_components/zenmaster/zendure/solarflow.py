@@ -50,7 +50,8 @@ POLL_FAST_S = 0.25  # s between two while the power moves to a new setpoint; the
 POLL_FAST_MAX_S = 15  # s: a battery that passes its solar on may never reach the setpoint
 METER_S = 1.0  # s of battery power one meter message covers: the second before it arrives
 LINE_STEP_S = 0.1  # s between two points of the calculated power
-LINE_KEEP_S = 3.0  # s of calculated power that is kept, and the longest gap that is filled in
+LINE_KEEP_S = 4.0  # s of calculated power that is kept, and the longest gap that is filled in; covers the largest meter age and the second before it
+LINE_AHEAD_S = 1.0  # s the calculated power runs ahead of the device, so the measured meter age stays above 0 with a meter that is quicker than the set wait
 RAMP_W_S = 240.0  # W/s a battery moves to a new setpoint until it has measured its own (SF2400, 24-12-2026)
 RAMP_WAIT_S = 1.35  # s between sending a setpoint and the first movement on the meter, until set for the device (SF2400, 24-12-2026)
 RAMP_LIMITS = ((30.0, 2000.0), (0.3, 4.0))  # what a measured rate (W/s) and a set wait (s) are kept within
@@ -113,6 +114,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self._jump: tuple[float, int, int, float, int] | None = None  # a jump from rest being measured: sent, from, to, first movement seen at, watts then
         self.ramp = [RAMP_W_S, RAMP_W_S]  # W/s the device moves, down and up
         self.ramp_wait = [RAMP_WAIT_S, RAMP_WAIT_S]  # s before it moves, down and up
+        self.meter_age = LINE_AHEAD_S  # s the meter value is old, as the distribution last asked for
         self.entities["meter_wait"].update_value(RAMP_WAIT_S)
         self._own_broker_set = False  # a zenSDK 3 device reachable over HTTP is moved to the own broker once per run
         self.mqtt: mqtt.Client | None = None
@@ -533,35 +535,42 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                     self.learn(self.ramp, up, abs(self.power_actual - first) / (now - first_at), RAMP_LIMITS[0])
                 self._jump = None
 
-        # a device that has followed its setpoints in the calculation is what it reports: those setpoints are done, the ones it still waits on stay
+        # a device that has followed its setpoints in the calculation is what it reports: those setpoints are done, the ones it still waits on stay;
+        # not before the meter shows it at the last one, the wait, the way there and the meter age together, until then the report can still be the old power
         self.line_to(now)
         watts = self._line[-1][1]
-        due = [target for sent, target in self._sent if sent + self.ramp_wait[target > watts] <= now]
-        if not due or abs(due[-1] - watts) < 1:
-            self._sent = deque(((sent, target) for sent, target in self._sent if sent + self.ramp_wait[target > watts] > now), maxlen=self._sent.maxlen)
-            self._line.append((now, float(self.power_actual)))
+        moves = [(sent + self.ramp_wait[target > watts] - LINE_AHEAD_S, target) for sent, target in self._sent]
+        due = [(at, target) for at, target in moves if at <= now]
+        shown = next((w for at, w in reversed(self._line) if at <= now - self.meter_age), watts)
+        if not due or due[-1][0] + self.meter_age <= now and abs(due[-1][1] - shown) < 1 and abs(due[-1][1] - watts) < 1:
+            self._sent = deque((s for s, (at, _) in zip(self._sent, moves) if at > now), maxlen=self._sent.maxlen)
+            # the report is the power of now, which on the line lies LINE_AHEAD_S back; from there it is calculated again
+            while self._line and self._line[-1][0] > now - LINE_AHEAD_S:
+                self._line.pop()
+            self._line.append((now - LINE_AHEAD_S, float(self.power_actual)))
 
     def learn(self, values: list[float], up: bool, measured: float, limits: tuple[float, float]) -> None:
         # a measurement moves the learned value a part of the way, inside what is plausible
         values[up] += RAMP_LEARN * (max(limits[0], min(limits[1], measured)) - values[up])
 
     def line_to(self, until: float) -> None:
-        # the calculated power up to now: after its wait the device moves to each setpoint sent, at the rate of that direction
+        # the calculated power up to now, LINE_AHEAD_S ahead: after its wait the device moves to each setpoint sent, at the rate of that direction
         at, watts = self._line[-1]
         if not at:
             return  # no reading yet to start from
         at = max(at, until - LINE_KEEP_S)
         while at + LINE_STEP_S <= until:
             at += LINE_STEP_S
-            target = next((target for sent, target in reversed(self._sent) if sent + self.ramp_wait[target > watts] <= at), watts)
+            target = next((target for sent, target in reversed(self._sent) if sent + self.ramp_wait[target > watts] - LINE_AHEAD_S <= at), watts)
             step = self.ramp[target > watts] * LINE_STEP_S
             watts += max(-step, min(step, target - watts))
             self._line.append((at, watts))
 
-    def power_metered(self, age: float = 0.0) -> int:
+    def power_metered(self, age: float = LINE_AHEAD_S) -> int:
         # what the device delivered over the second the meter value covers, from the setpoints sent and how it follows them
         if self.connection != ConnectionType.ZENSDK:
             return self.power_actual
+        self.meter_age = age
         self.line_to(now := time.time())
         second = [watts for at, watts in self._line if now - age - METER_S < at <= now - age]
         return round(sum(second) / len(second)) if second else self.power_actual

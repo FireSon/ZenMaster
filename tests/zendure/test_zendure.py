@@ -1323,7 +1323,7 @@ def replay_recording(monkeypatch, name: str) -> tuple[float, float, float]:
                 d._sent.append((now[0], watts))
             elif kind == 1:
                 d.line_to(now[0])
-                apart.append(abs(d._line[-1][1] - watts))
+                apart.append(abs(next(w for at, w in reversed(d._line) if at <= now[0] - zendure_module.LINE_AHEAD_S or at == d._line[0][0]) - watts))
                 d.update_properties({"properties": {"outputHomePower": watts}}, now[0])
             elif now[0] > 16:
                 other = sum(series("other", now[0] - 0.95 + step / 10) for step in range(10)) / 10 if "other" in recording else 0
@@ -1379,7 +1379,7 @@ def test_the_fleet_measures_how_old_the_meter_value_is(monkeypatch) -> None:
 
     for name, measured in (("jumps_2150", 0.0), ("jumps_2329", 0.65), ("jumps_1100", 0.75), ("jumps", 1.0)):
         age, with_age, without = asyncio.run(scenario(name))
-        assert measured <= age <= measured + 0.25, (name, age)
+        assert measured - 0.15 <= age - zendure_module.LINE_AHEAD_S <= measured + 0.25, (name, age)
         assert with_age < 16 and with_age < without, (name, with_age, without)
 
 

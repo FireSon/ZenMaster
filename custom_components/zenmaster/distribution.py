@@ -57,8 +57,9 @@ PHASE_MIN_EVENTS, PHASE_SURE_EVENTS = 5, 10  # clean events needed for a verdict
 PHASE_SURE, PHASE_OTHER = 0.9, 0.3  # the ratio a device must show on its own phase, and the most the other two may show
 PHASE_MARGIN_W = 230  # 1 A at 230 V: a phase at its limit is landed this far under it
 REPLAY_HOURS = 24  # the window the export button pulls from the recorder
-METER_AGES = np.arange(20) / 10  # s the meter value can be old when it arrives; it ran up to 1.45 s (27-12-2026)
-METER_AGE_START_S = 0.6  # s the meter value is taken to be old until it is measured: the middle of what it runs through
+METER_AGES = np.arange(26) / 10  # s the meter value can be old when it arrives, against the calculated power that runs 1 s ahead; it ran up to 2.45 s (27-12-2026)
+METER_AGE_AHEAD_S = 1.0  # s of that which is the calculated power running ahead (LINE_AHEAD_S), not the meter
+METER_AGE_START_S = 1.6  # s the meter value is taken to be old until it is measured: the middle of what it runs through
 METER_AGE_MOVE_S = 15  # s after a new setpoint in which the age is measured: the device moves and the meter follows
 METER_AGE_KEEP = 0.99  # share of the counted jumps kept per measured meter value
 METER_AGE_RECENT = 0.9  # the same share for the last values only: they show the meter falling back
@@ -390,7 +391,7 @@ class Distribution(EntityDevice):
             best = int(np.clip(np.argmin(self.meter_jumps), 1, len(METER_AGES) - 2))
             left, mid, right = self.meter_jumps[best - 1:best + 2]
             fine = METER_AGES[best] + 0.05 * (left - right) / (left - 2 * mid + right) if left - 2 * mid + right > 0 else self.meter_age
-            EVENT.info("The meter value is %.2f s old on arrival, measured on %d values", fine, self.meter_age_count)
+            EVENT.info("The meter value is %.2f s old on arrival, measured on %d values", fine - METER_AGE_AHEAD_S, self.meter_age_count)
             self.meter_age_date, self.meter_age_count = now + METER_AGE_LOG_S, 0
         power_actual = self.update_telemetry(p1)
 
