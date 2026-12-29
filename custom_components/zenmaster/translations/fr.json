@@ -1403,6 +1403,10 @@
         "name": "Mot de passe",
         "description": "Mot de passe de l'app Zendure ; enregistré dans Home Assistant"
       },
+      "firmware_checked": {
+        "name": "Firmware vérifié",
+        "description": "Date de la dernière récupération de la liste des firmwares du compte ; cela se fait automatiquement tous les 30 jours"
+      },
       "broker_host": {
         "name": "Broker",
         "description": "Où les appareils rapportent : Home Assistant lui-même, sur sa propre adresse LAN"
@@ -1466,6 +1470,7 @@
       "solar": "Solaire"
     },
     "button": {
+      "firmware_check": "Vérifier le firmware",
       "detect_phase": "Déterminer la phase depuis l'historique",
       "request_code": "Demander un code"
     },
@@ -1785,6 +1790,7 @@
         "solar": "Panneaux solaires"
       },
       "error": {
+        "no_account": "saisissez d'abord le compte Zendure et le mot de passe, puis enregistrez",
         "device_exists": "Cet appareil est déjà ajouté",
         "sn_missing": "Saisissez le numéro de série",
         "switch_missing": "Choisissez l'interrupteur du ballon",

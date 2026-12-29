@@ -249,6 +249,29 @@ def test_the_pairing_screen_hears_whether_the_device_arrived(monkeypatch) -> Non
     asyncio.run(scenario())
 
 
+def test_the_firmware_check_button_fetches_the_list_now(monkeypatch) -> None:
+    # without an account nothing is asked; a check answers with its time, a refused login with its reason
+    asked: list = []
+
+    async def refresh(driver):
+        asked.append(driver)
+        if driver.account_psw == "wrong":
+            raise ValueError("login refused")
+        driver.firmware_checked = 1234.0
+
+    async def scenario():
+        driver = types.SimpleNamespace(account="", account_psw="", firmware_checked=0.0)
+        hass = types.SimpleNamespace(data={DOMAIN: {"entry": types.SimpleNamespace(distribution=None, drivers={"zendure": driver})}})
+        connection = Connection()
+        for account, psw in (("", ""), ("me@example.com", "pw"), ("me@example.com", "wrong")):
+            driver.account, driver.account_psw = account, psw
+            await websocket.ws_firmware_check(hass, connection, {"id": 1})
+        assert connection.results == [{"error": "no_account", "message": "no_account"}, {"ok": True, "patch": {"firmware_checked": 1234.0}}, {"error": "failed", "message": "login refused"}] and len(asked) == 2
+
+    monkeypatch.setattr(websocket, "firmware_refresh", refresh)
+    asyncio.run(scenario())
+
+
 def test_provisioning_is_refused_without_a_device_or_a_connectable_adapter(monkeypatch) -> None:
     # an unknown serial and a Home Assistant without a connectable adapter or proxy are answered at once, the device is not asked
     calls: list = []

@@ -1403,6 +1403,10 @@
         "name": "Passwort",
         "description": "Passwort der Zendure-App; wird in Home Assistant gespeichert"
       },
+      "firmware_checked": {
+        "name": "Firmware geprüft",
+        "description": "Wann die Firmwareliste des Kontos zuletzt abgerufen wurde; das geschieht automatisch alle 30 Tage"
+      },
       "broker_host": {
         "name": "Broker",
         "description": "Wohin die Geräte berichten: Home Assistant selbst, auf seiner eigenen LAN-Adresse"
@@ -1466,6 +1470,7 @@
       "solar": "Sonne"
     },
     "button": {
+      "firmware_check": "Firmware prüfen",
       "detect_phase": "Phase aus Verlauf ermitteln",
       "request_code": "Code anfordern"
     },
@@ -1785,6 +1790,7 @@
         "solar": "Solarmodule"
       },
       "error": {
+        "no_account": "zuerst Zendure-Konto und Passwort eintragen und speichern",
         "device_exists": "Dieses Gerät ist bereits hinzugefügt",
         "sn_missing": "Bitte die Seriennummer eingeben",
         "switch_missing": "Bitte den Schalter des Boilers wählen",

@@ -1403,6 +1403,10 @@
         "name": "Hasło",
         "description": "Hasło aplikacji Zendure; zapisane w Home Assistant"
       },
+      "firmware_checked": {
+        "name": "Firmware sprawdzony",
+        "description": "Kiedy ostatnio pobrano listę firmware z konta; odbywa się to automatycznie co 30 dni"
+      },
       "broker_host": {
         "name": "Broker",
         "description": "Dokąd raportują urządzenia: sam Home Assistant, na własnym adresie LAN"
@@ -1466,6 +1470,7 @@
       "solar": "Słońce"
     },
     "button": {
+      "firmware_check": "Sprawdź firmware",
       "detect_phase": "Ustal fazę z historii",
       "request_code": "Poproś o kod"
     },
@@ -1785,6 +1790,7 @@
         "solar": "Panele PV"
       },
       "error": {
+        "no_account": "najpierw podaj konto Zendure i hasło, a następnie zapisz",
         "device_exists": "To urządzenie jest już dodane",
         "sn_missing": "Wpisz numer seryjny",
         "switch_missing": "Wybierz przełącznik bojlera",

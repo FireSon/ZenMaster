@@ -1403,6 +1403,10 @@
         "name": "Wachtwoord",
         "description": "Wachtwoord van de Zendure-app; staat opgeslagen in Home Assistant"
       },
+      "firmware_checked": {
+        "name": "Firmware gecontroleerd",
+        "description": "Wanneer de firmwarelijst van het account voor het laatst is opgehaald; dat gebeurt vanzelf elke 30 dagen"
+      },
       "broker_host": {
         "name": "Broker",
         "description": "Waar de devices rapporteren: Home Assistant zelf, op zijn eigen LAN-adres"
@@ -1466,6 +1470,7 @@
       "solar": "Zon"
     },
     "button": {
+      "firmware_check": "Firmware controleren",
       "detect_phase": "Bepaal fase uit de historie",
       "request_code": "Vraag code aan"
     },
@@ -1785,6 +1790,7 @@
         "solar": "Zonnepanelen"
       },
       "error": {
+        "no_account": "vul eerst het Zendure-account en wachtwoord in en sla op",
         "device_exists": "Dit apparaat is al toegevoegd",
         "sn_missing": "Vul het serienummer in",
         "switch_missing": "Kies de schakelaar van de boiler",

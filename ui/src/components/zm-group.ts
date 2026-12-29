@@ -235,6 +235,9 @@ export class ZmGroup extends LitElement {
       const on = v === true;
       return html`<span class="swro"><span class="track" style="position:absolute;inset:0;border-radius:999px;background:${on ? 'var(--zm-primary)' : 'var(--zm-border)'};opacity:0.7"></span><span style="position:absolute;top:3px;left:${on ? '18px' : '3px'};width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.2)"></span></span>`;
     }
+    if (f.selector?.datetime) {
+      return html`<span class="ro">${v ? new Date(Number(v) * 1000).toLocaleString(this.hass?.locale?.language, { dateStyle: 'medium', timeStyle: 'short' }) : '-'}</span>`;
+    }
     if (this._isSecret(f)) {
       return html`<span class="ro">${v == null || v === '' ? '-' : '••••••••'}</span>`;
     }

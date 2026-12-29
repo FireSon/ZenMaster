@@ -25,6 +25,7 @@ from .coordinator import SUBENTRY_TYPES, title_taken
 from .log import sent
 from .solver.consumers.short_load import ShortLoad
 from .solver.forecast import SolarPanel
+from .zendure.local_api import firmware_refresh
 
 
 HISTORY_DAYS = 30  # calendar days in the trend view
@@ -327,6 +328,26 @@ async def ws_price_auth(hass, connection, msg):
     connection.send_result(msg["id"], {"ok": coord.prices.needcode, "patch": {"needcode": coord.prices.needcode}})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/firmware_check"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_firmware_check(hass, connection, msg):
+    # the "Firmware controleren" button on the Zendure card: the list fetched now, whenever the last check was; its time travels back
+    coord = _coordinator(hass)
+    if coord is None or (driver := coord.drivers.get("zendure")) is None:
+        connection.send_error(msg["id"], "not_found", "zendure")
+        return
+    if not (driver.account and driver.account_psw):
+        connection.send_error(msg["id"], "no_account", "no_account")
+        return
+    try:
+        await firmware_refresh(driver)
+    except Exception as err:
+        connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+        return
+    connection.send_result(msg["id"], {"ok": True, "patch": {"firmware_checked": driver.firmware_checked}})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/zendure_pair", vol.Required("device_id"): str})
 @websocket_api.require_admin
 @callback
@@ -563,5 +584,5 @@ def async_register_ws(hass: HomeAssistant) -> None:
     if hass.data.get(f"{DOMAIN}_ws"):
         return
     hass.data[f"{DOMAIN}_ws"] = True
-    for handler in (ws_get_log, ws_get_schema, ws_get_plan, ws_play, ws_get_history, ws_get_day, ws_price_auth, ws_consumer_action, ws_zendure_provision, ws_save_schema, ws_subentry_add, ws_subentry_update, ws_subentry_delete, ws_subscribe_plan, ws_zendure_pair, ws_zendure_arrived):
+    for handler in (ws_get_log, ws_get_schema, ws_get_plan, ws_play, ws_get_history, ws_get_day, ws_price_auth, ws_consumer_action, ws_zendure_provision, ws_save_schema, ws_subentry_add, ws_subentry_update, ws_subentry_delete, ws_subscribe_plan, ws_zendure_pair, ws_zendure_arrived, ws_firmware_check):
         websocket_api.async_register_command(hass, handler)

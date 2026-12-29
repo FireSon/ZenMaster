@@ -1403,6 +1403,10 @@
         "name": "Password",
         "description": "Password of the Zendure app; stored in Home Assistant"
       },
+      "firmware_checked": {
+        "name": "Firmware checked",
+        "description": "When the firmware list of the account was last fetched; this happens by itself every 30 days"
+      },
       "broker_host": {
         "name": "Broker",
         "description": "Where the devices report: Home Assistant itself, on its own LAN address"
@@ -1466,6 +1470,7 @@
       "solar": "Solar"
     },
     "button": {
+      "firmware_check": "Check firmware",
       "detect_phase": "Determine phase from history",
       "request_code": "Request code"
     },
@@ -1785,6 +1790,7 @@
         "solar": "Solar panels"
       },
       "error": {
+        "no_account": "first fill in the Zendure account and password and save",
         "device_exists": "This device is already added",
         "sn_missing": "Fill in the serial number",
         "switch_missing": "Choose the switch of the boiler",
