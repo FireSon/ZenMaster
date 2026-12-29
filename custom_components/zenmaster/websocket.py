@@ -9,11 +9,12 @@ from uuid import uuid4
 import aiohttp
 import voluptuous as vol
 from aiohttp import ClientTimeout
-from homeassistant.components import websocket_api
+from homeassistant.components import bluetooth, websocket_api
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.loader import async_get_integration
@@ -339,6 +340,27 @@ def ws_zendure_pair(hass, connection, msg):
     connection.send_result(msg["id"], {"ok": True})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/zendure_provision", vol.Required("sn"): str, vol.Required("ssid"): str, vol.Required("password"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_zendure_provision(hass, connection, msg):
+    # the pairing screen over Home Assistant's own Bluetooth: the device goes onto the network and the broker; the password is used and not kept
+    coord = _coordinator(hass)
+    if coord is None or (driver := coord.drivers.get("zendure")) is None or (device := driver.devices.get(msg["sn"])) is None:
+        connection.send_error(msg["id"], "not_found", "zendure")
+        return
+    # no adapter or proxy that can connect: said at once, not after the tries of the provisioning
+    if not bluetooth.async_scanner_count(hass, connectable=True):
+        connection.send_error(msg["id"], "no_bluetooth", "Home Assistant has no Bluetooth adapter or proxy that can connect")
+        return
+    try:
+        await device.provision(msg["ssid"], msg["password"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "failed", str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_history"})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -518,5 +540,5 @@ def async_register_ws(hass: HomeAssistant) -> None:
     if hass.data.get(f"{DOMAIN}_ws"):
         return
     hass.data[f"{DOMAIN}_ws"] = True
-    for handler in (ws_get_log, ws_get_schema, ws_get_plan, ws_play, ws_get_history, ws_get_day, ws_price_auth, ws_consumer_action, ws_save_schema, ws_subentry_add, ws_subentry_update, ws_subentry_delete, ws_subscribe_plan, ws_zendure_pair):
+    for handler in (ws_get_log, ws_get_schema, ws_get_plan, ws_play, ws_get_history, ws_get_day, ws_price_auth, ws_consumer_action, ws_zendure_provision, ws_save_schema, ws_subentry_add, ws_subentry_update, ws_subentry_delete, ws_subscribe_plan, ws_zendure_pair):
         websocket_api.async_register_command(hass, handler)

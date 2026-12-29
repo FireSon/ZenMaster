@@ -222,8 +222,6 @@ class ZendureDevice:
 
     async def provision(self, ssid: str, password: str) -> None:
         """Move the device onto the broker over HA's Bluetooth, with the panel's sequence; the network and the token are never kept."""
-        if not self.blemac:
-            raise HomeAssistantError(f"{self.name}: no Bluetooth address known")
         self._ble_id = ""
         token = "".join(random.choices(string.ascii_letters + string.digits, k=16))
         try:

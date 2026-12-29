@@ -9,11 +9,9 @@ import { chartColors, flowOption } from '../charts.js';
 import { chartData, consumerCards, explainDevice, nl } from '../derive.js';
 import { loadDay } from '../service/loader.js';
 import { byKind, fleetDevices } from '../service/drivers.js';
-import { ZendureBle } from '../service/ble.js';
 import { t } from '../service/i18n.js';
 import './zm-chart.js';
 import './zm-group.js';
-import './zm-ble-onboard.js';
 import './zm-manage.js';
 
 // "Grafiek" and "Apparaten": one card with the plan chart, the Controls tile left of it, and under it one row
@@ -65,7 +63,6 @@ export class ZmOverview extends LitElement {
   @state() private _activeOnly = localStorage.getItem('zm-active-only') === '1';  // the device rows: all, or only the ones that are not offline; kept per browser like the tab
   @state() private _manage = false;  // the add and edit dialog is open
   @state() private _manageSel = '';  // the device its pencil opened the dialog on
-  @state() private _onboardName: string | null = null;
   @state() private _narrow = NARROW.matches;
   @state() private _ctlOpen = false;  // on the phone the controls start folded to their header
   @state() private _day: string | null = null;  // the past day shown, null for the live plan
@@ -547,12 +544,8 @@ export class ZmOverview extends LitElement {
       <div class="foot">
         <button class="addbtn" @click=${() => (this._manage = true)}>${t('ui.manage.open', 'Beheren')}</button>
         ${devs.length ? html`<button class="addbtn" @click=${() => { this._activeOnly = !this._activeOnly; localStorage.setItem('zm-active-only', this._activeOnly ? '1' : '0'); }}>${this._activeOnly ? t('ui.devices.show_all', 'Alle apparaten') : t('ui.devices.show_active', 'Actieve apparaten')}</button>` : nothing}
-        ${ZendureBle.available() ? html`<button class="addbtn" title=${t('ui.ble.title', 'Apparaat koppelen via Bluetooth')} @click=${() => (this._onboardName = '')}>${t('ui.devices.pair', 'Koppelen')}</button>` : nothing}
       </div>
       ${this._manage ? html`<zm-manage .config=${this.config} .schema=${this.schema} .add=${this.add} .hass=${this.hass} .sel=${this._manageSel} @close=${() => { this._manage = false; this._manageSel = ''; }}></zm-manage>` : nothing}
-      ${this._onboardName !== null
-        ? html`<zm-ble-onboard .config=${this.config} .driverId=${Object.keys(byKind(this.config, 'ZendureDriver'))[0] ?? ''} .bleName=${this._onboardName} @close=${() => (this._onboardName = null)}></zm-ble-onboard>`
-        : nothing}
     `;
   }
 }

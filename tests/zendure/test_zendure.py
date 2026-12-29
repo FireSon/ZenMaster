@@ -947,13 +947,26 @@ def test_provision_opens_no_window_on_a_configured_broker(monkeypatch) -> None:
     asyncio.run(scenario())
 
 
-def test_provision_fails_without_an_address_or_an_answer(monkeypatch) -> None:
+def test_provision_finds_a_device_without_an_address_by_its_name(monkeypatch) -> None:
     async def scenario() -> None:
+        # no address kept and Home Assistant does not see the name: not reachable, nothing written
         d = provision_device(monkeypatch, ble := FakeBle())
         d.blemac = ""
-        with pytest.raises(ProvisionError, match="no Bluetooth address known"):
+        monkeypatch.setattr(device_module.bluetooth, "async_discovered_service_info", lambda hass, connectable: [], raising=False)
+        with pytest.raises(ProvisionError, match="not reachable over Bluetooth"):
             await d.provision("home", "pw")
         assert ble.written == []
+        # Home Assistant sees the name the serial gives: the address is learned from it and the sequence runs
+        monkeypatch.setattr(device_module.bluetooth, "async_discovered_service_info", lambda hass, connectable: [SimpleNamespace(name=d.ble_name, address="11:22:33:44:55:66")], raising=False)
+        await d.provision("home", "pw")
+        assert d.blemac == "11:22:33:44:55:66"
+        assert [m["method"] for m in ble.written if "method" in m][:4] == ["BLESPP_OK", "deviceInfo", "token", "station"]
+
+    asyncio.run(scenario())
+
+
+def test_provision_fails_without_an_answer(monkeypatch) -> None:
+    async def scenario() -> None:
         # the device never names its id: asked with getInfo until the deadline, then no answer
         d = provision_device(monkeypatch, ble := FakeBle(device_id=""))
         with pytest.raises(ProvisionError, match="no answer over Bluetooth"):

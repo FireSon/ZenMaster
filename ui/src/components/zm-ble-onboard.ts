@@ -6,15 +6,17 @@ import { byKind } from '../service/drivers.js';
 import { t } from '../service/i18n.js';
 import { api } from '../service/api.js';
 
-// BLE onboarding: provisions a Zendure (WiFi + MQTT broker) over Web Bluetooth, then registers it.
+// BLE onboarding: provisions a Zendure (WiFi + MQTT broker) over Web Bluetooth or over Home Assistant's own Bluetooth, then registers it.
 // The broker is ZenMaster's own (or the configured one); the network name and password are typed here and not stored in HA.
 export class ZmBleOnboard extends LitElement {
   @property({ attribute: false }) config: any = null;
   @property() bleName = '';
   @property() driverId = '';
+  @property() sn = '';  // the device Home Assistant's Bluetooth provisions
   @state() private _log: string[] = [];
   @state() private _busy = false;
   @state() private _done = false;
+  @state() private _route: 'web' | 'ha' = ZendureBle.available() ? 'web' : 'ha';  // whose Bluetooth talks to the device
 
   private _ble = new ZendureBle();
 
@@ -23,9 +25,9 @@ export class ZmBleOnboard extends LitElement {
     return drivers[this.driverId] ?? Object.values(drivers)[0] ?? {};
   }
   private get _iotUrl(): string { return this._driver.broker_host ?? ''; }
-  // the browser remembers the network name, never the password
+  // the browser remembers the network name and its password
   @state() private _ssid = (() => { try { return localStorage.getItem('zm-ble-ssid') ?? ''; } catch { return ''; } })();
-  @state() private _pwd = '';
+  @state() private _pwd = (() => { try { return localStorage.getItem('zm-ble-psw') ?? ''; } catch { return ''; } })();
 
   static styles = [
     tokens,
@@ -38,6 +40,10 @@ export class ZmBleOnboard extends LitElement {
       .x { flex: none; border: none; background: var(--zm-card-2); width: 30px; height: 30px; border-radius: 50%; cursor: pointer; color: var(--zm-text-dim); display: flex; align-items: center; justify-content: center; }
       .row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
       .row label { font-family: var(--zm-font-body); font-size: var(--zm-fs-s); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--zm-text-faint); }
+      .tabs { display: flex; gap: 4px; background: var(--zm-card-2); border-radius: 12px; padding: 3px; margin-bottom: 8px; }
+      .tabs button { flex: 1 1 0; border: none; border-radius: 9px; padding: 6px 4px; background: transparent; color: var(--zm-text-dim); font-family: var(--zm-font-body); font-size: var(--zm-fs-s); font-weight: 800; cursor: pointer; }
+      .tabs button[aria-selected='true'] { background: var(--zm-primary); color: #fff; }
+      .tabs button:disabled { opacity: 0.45; cursor: default; }
       .hint { font-family: var(--zm-font-body); font-size: var(--zm-fs-m); color: var(--zm-text-dim); margin: 4px 0 12px; word-break: break-all; }
       input.zin { width: 100%; background: var(--zm-card); color: var(--zm-text); border: 1px solid var(--zm-border); border-radius: 7px; font-family: var(--zm-font-body); font-weight: 700; font-size: var(--zm-fs-m); padding: 4px 9px; text-align: right; box-sizing: border-box; }
       .btn { width: 100%; border: none; border-radius: 11px; background: var(--zm-primary); color: #fff; font-family: var(--zm-font-display); font-weight: 600; font-size: var(--zm-fs-m); padding: 11px; cursor: pointer; box-shadow: 0 2px 8px var(--zm-primary-soft); }
@@ -56,7 +62,8 @@ export class ZmBleOnboard extends LitElement {
   private async _start() {
     this._busy = true; this._log = []; this._done = false;
     const iotUrl = this._iotUrl, ssid = this._ssid, pwd = this._pwd;
-    try { localStorage.setItem('zm-ble-ssid', ssid); } catch { /* private window */ }
+    try { localStorage.setItem('zm-ble-ssid', ssid); localStorage.setItem('zm-ble-psw', pwd); } catch { /* private window */ }
+    if (this._route === 'ha') return this._startHa(ssid, pwd);
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     const token = Array.from({ length: 16 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -107,8 +114,24 @@ export class ZmBleOnboard extends LitElement {
     }
   }
 
+  // Home Assistant's Bluetooth does the same sequence in one call: it answers once the device named its id, or with why it did not
+  private async _startHa(ssid: string, pwd: string) {
+    try {
+      this._say(t('ui.ble.log_broker', 'Broker: {url}', { url: this._iotUrl || t('ui.ble.empty', '(leeg)') }));
+      this._say(t('ui.ble.log_ha', 'Home Assistant verbindt via Bluetooth; dit kan ruim twee minuten duren…'));
+      await api.command('zendure_provision', { sn: this.sn, ssid, password: pwd });
+      this._say(t('ui.ble.log_done', 'Klaar: het apparaat verschijnt zodra het zich op de broker meldt.'));
+      this._done = true;
+    } catch (e: any) {
+      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: e?.message ?? String(e) }));
+    } finally {
+      this._busy = false;
+    }
+  }
+
   render() {
     const available = ZendureBle.available();
+    const web = this._route === 'web';
     return html`
       <div class="pop-bg" @click=${this._close}>
         <div class="pop" @click=${(e: Event) => e.stopPropagation()}>
@@ -116,21 +139,23 @@ export class ZmBleOnboard extends LitElement {
             <h3>${t('ui.ble.title', 'Apparaat koppelen via Bluetooth')}</h3>
             <button class="x" @click=${this._close}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
           </div>
-          ${!available
-            ? html`<div class="unavail">${t('ui.ble.unavailable', 'Web Bluetooth is hier niet beschikbaar. Vereist HTTPS (of localhost) en Chrome/Edge.')}</div>`
-            : html`
-                <div class="hint">${t('ui.ble.broker', 'Broker')}: ${this._iotUrl || t('ui.ble.no_url', '(onbekend)')}${this.bleName ? ' · ' + this.bleName : ''}</div>
-                <div class="row">
-                  <label>${t('ui.ble.wifi_ssid', 'Wifi-netwerk')}</label>
-                  <input class="zin" type="text" .value=${this._ssid} @input=${(e: Event) => (this._ssid = (e.target as HTMLInputElement).value)} />
-                </div>
-                <div class="row">
-                  <label>${t('ui.ble.wifi_psw', 'Wifi-wachtwoord')}</label>
-                  <input class="zin" type="password" autocomplete="new-password" .value=${this._pwd} @input=${(e: Event) => (this._pwd = (e.target as HTMLInputElement).value)} />
-                </div>
-                <button class="btn" ?disabled=${this._busy || !this._ssid || !this._iotUrl} @click=${this._done ? this._close : this._start}>${this._busy ? t('ui.ble.busy', 'Bezig…') : this._done ? t('ui.common.close', 'Sluiten') : t('ui.ble.connect', 'Verbinden')}</button>
-                ${this._log.length ? html`<div class="log">${this._log.join('\n')}</div>` : nothing}
-              `}
+          <div class="tabs">
+            <button aria-selected=${web} ?disabled=${!available || this._busy} @click=${() => (this._route = 'web')}>${t('ui.ble.route_web', 'Deze browser')}</button>
+            <button aria-selected=${!web} ?disabled=${this._busy} @click=${() => (this._route = 'ha')}>${t('ui.ble.route_ha', 'Home Assistant')}</button>
+          </div>
+          <div class="hint">${web ? t('ui.ble.hint_web', 'Via de Bluetooth van dit apparaat; houd het naast de accu.') : t('ui.ble.hint_ha', 'Via de Bluetooth van Home Assistant of een Bluetooth-proxy.')}</div>
+          ${!available ? html`<div class="unavail">${t('ui.ble.unavailable', 'Web Bluetooth is hier niet beschikbaar. Vereist HTTPS (of localhost) en Chrome/Edge.')}</div>` : nothing}
+          <div class="hint">${t('ui.ble.broker', 'Broker')}: ${this._iotUrl || t('ui.ble.no_url', '(onbekend)')}${this.bleName ? ' · ' + this.bleName : ''}</div>
+          <div class="row">
+            <label>${t('ui.ble.wifi_ssid', 'Wifi-netwerk')}</label>
+            <input class="zin" type="text" .value=${this._ssid} @input=${(e: Event) => (this._ssid = (e.target as HTMLInputElement).value)} />
+          </div>
+          <div class="row">
+            <label>${t('ui.ble.wifi_psw', 'Wifi-wachtwoord')}</label>
+            <input class="zin" type="password" autocomplete="new-password" .value=${this._pwd} @input=${(e: Event) => (this._pwd = (e.target as HTMLInputElement).value)} />
+          </div>
+          <button class="btn" ?disabled=${this._busy || !this._ssid || !this._iotUrl} @click=${this._done ? this._close : this._start}>${this._busy ? t('ui.ble.busy', 'Bezig…') : this._done ? t('ui.common.close', 'Sluiten') : t('ui.ble.connect', 'Verbinden')}</button>
+          ${this._log.length ? html`<div class="log">${this._log.join('\n')}</div>` : nothing}
         </div>
       </div>
     `;

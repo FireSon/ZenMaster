@@ -53,7 +53,6 @@ Under the chart each battery and each consumer has its own lane with its plan pe
 
 - **Add** opens the Add dialog.
 - **All devices** toggles between all and only the online devices.
-- **Pair** connects a new Zendure battery over Bluetooth.
 
 ## Adding devices
 
