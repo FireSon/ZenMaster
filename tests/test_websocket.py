@@ -225,6 +225,30 @@ def test_the_pairing_screen_provisions_a_device_over_the_bluetooth_of_home_assis
     assert provision(monkeypatch, types.SimpleNamespace(provision=unreachable)) == [{"error": "failed", "message": "SF800: not reachable over Bluetooth"}]
 
 
+def test_the_pairing_screen_hears_whether_the_device_arrived(monkeypatch) -> None:
+    # after the browser's Bluetooth: what was on the broker before does not count, the device's own error is the answer
+    monkeypatch.setattr(websocket, "HomeAssistantError", ProvisionError)
+
+    async def scenario() -> None:
+        async def arrived():
+            assert not device._on_broker.is_set()
+
+        async def gone():
+            raise ProvisionError("SF800: not on the broker or the network")
+
+        device = types.SimpleNamespace(arrived=arrived, _on_broker=asyncio.Event())
+        device._on_broker.set()
+        hass = types.SimpleNamespace(data={DOMAIN: {"entry": types.SimpleNamespace(distribution=None, drivers={"zendure": types.SimpleNamespace(devices={"AB3CD9": device})})}})
+        connection = Connection()
+        await websocket.ws_zendure_arrived(hass, connection, {"id": 1, "sn": "AB3CD9"})
+        device.arrived = gone
+        for sn in ("AB3CD9", "unknown"):
+            await websocket.ws_zendure_arrived(hass, connection, {"id": 1, "sn": sn})
+        assert connection.results == [{"ok": True}, {"error": "failed", "message": "SF800: not on the broker or the network"}, {"error": "not_found", "message": "zendure"}]
+
+    asyncio.run(scenario())
+
+
 def test_provisioning_is_refused_without_a_device_or_a_connectable_adapter(monkeypatch) -> None:
     # an unknown serial and a Home Assistant without a connectable adapter or proxy are answered at once, the device is not asked
     calls: list = []

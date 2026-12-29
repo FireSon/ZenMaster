@@ -1555,18 +1555,14 @@
         "log_broker": "Broker: {url}",
         "log_connected": "Verbonden: {name}",
         "log_connecting": "Verbinden… (kies het apparaat in de browser)",
-        "log_done": "Klaar: het apparaat verschijnt zodra het zich op de broker meldt.",
         "log_error": "Fout: {error}",
         "log_provisioned": "Provisioning verstuurd; 25 s wachten terwijl het apparaat omschakelt…",
-        "log_reconnect": "Herverbinden…",
         "log_reconnect_station": "Herverbinden voor station…",
         "log_station": "Station-command versturen…",
-        "log_wait": "Wacht op herverbinding… ({error})",
-        "no_info": "geen device-info ontvangen",
+        "log_gone": "Bluetooth is weg, het apparaat schakelt mogelijk al om ({error})",
         "no_url": "(onbekend)",
         "title": "Apparaat koppelen via Bluetooth",
         "unavailable": "Web Bluetooth is hier niet beschikbaar. Vereist HTTPS (of localhost) en Chrome/Edge.",
-        "log_device": "Apparaat: {id}",
         "broker": "Broker",
         "wifi_psw": "Wifi-wachtwoord",
         "show_psw": "Wachtwoord tonen",
@@ -1580,7 +1576,7 @@
         "step_connected": "Verbonden; wifi en broker versturen…",
         "step_switch": "Het apparaat schakelt over naar wifi (max. {value} s)…",
         "step_wait": "Wachten tot het apparaat zich op de broker meldt (max. {value} s)…",
-        "step_done": "Klaar: het apparaat is op de broker."
+        "step_done": "Klaar: het apparaat is verbonden."
       },
       "chart": {
         "battery": "Accu",

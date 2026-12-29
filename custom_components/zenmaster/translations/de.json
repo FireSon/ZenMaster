@@ -1555,18 +1555,14 @@
         "log_broker": "Broker: {url}",
         "log_connected": "Verbunden: {name}",
         "log_connecting": "Verbinde… (wähle das Gerät im Browser)",
-        "log_done": "Fertig: das Gerät erscheint, sobald es sich beim Broker meldet.",
         "log_error": "Fehler: {error}",
         "log_provisioned": "Provisionierung gesendet; 25 s warten, während das Gerät umschaltet…",
-        "log_reconnect": "Verbinde neu…",
         "log_reconnect_station": "Verbinde neu für Station…",
         "log_station": "Sende Station-Befehl…",
-        "log_wait": "Warte auf erneute Verbindung… ({error})",
-        "no_info": "keine Geräteinfo empfangen",
+        "log_gone": "Bluetooth ist weg, das Gerät schaltet möglicherweise schon um ({error})",
         "no_url": "(unbekannt)",
         "title": "Gerät über Bluetooth koppeln",
         "unavailable": "Web Bluetooth ist hier nicht verfügbar. Erfordert HTTPS (oder localhost) und Chrome/Edge.",
-        "log_device": "Gerät: {id}",
         "broker": "Broker",
         "wifi_psw": "WLAN-Passwort",
         "show_psw": "Passwort anzeigen",
@@ -1580,7 +1576,7 @@
         "step_connected": "Verbunden; WLAN und Broker werden gesendet…",
         "step_switch": "Das Gerät schaltet auf WLAN um (max. {value} s)…",
         "step_wait": "Warten, bis sich das Gerät beim Broker meldet (max. {value} s)…",
-        "step_done": "Fertig: das Gerät ist beim Broker."
+        "step_done": "Fertig: das Gerät ist verbunden."
       },
       "chart": {
         "battery": "Batterie",

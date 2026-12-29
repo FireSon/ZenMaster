@@ -1555,18 +1555,14 @@
         "log_broker": "Broker: {url}",
         "log_connected": "Connecté : {name}",
         "log_connecting": "Connexion… (choisissez l'appareil dans le navigateur)",
-        "log_done": "Terminé : l'appareil apparaît dès qu'il se signale au broker.",
         "log_error": "Erreur : {error}",
         "log_provisioned": "Provisionnement envoyé ; attente de 25 s pendant que l'appareil bascule…",
-        "log_reconnect": "Reconnexion…",
         "log_reconnect_station": "Reconnexion pour le mode station…",
         "log_station": "Envoi de la commande station…",
-        "log_wait": "Attente de la reconnexion… ({error})",
-        "no_info": "aucune info appareil reçue",
+        "log_gone": "Le Bluetooth est coupé, l'appareil bascule peut-être déjà ({error})",
         "no_url": "(inconnu)",
         "title": "Associer un appareil via Bluetooth",
         "unavailable": "Web Bluetooth n'est pas disponible ici. Nécessite HTTPS (ou localhost) et Chrome/Edge.",
-        "log_device": "Appareil : {id}",
         "broker": "Broker",
         "wifi_psw": "Mot de passe Wi-Fi",
         "show_psw": "Afficher le mot de passe",
@@ -1580,7 +1576,7 @@
         "step_connected": "Connecté ; envoi du Wi-Fi et du broker…",
         "step_switch": "L'appareil bascule vers le Wi-Fi (max. {value} s)…",
         "step_wait": "Attente que l'appareil se signale au broker (max. {value} s)…",
-        "step_done": "Terminé : l'appareil est sur le broker."
+        "step_done": "Terminé : l'appareil est connecté."
       },
       "chart": {
         "battery": "Batterie",

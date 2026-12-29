@@ -1555,18 +1555,14 @@
         "log_broker": "Broker: {url}",
         "log_connected": "Połączono: {name}",
         "log_connecting": "Łączenie… (wybierz urządzenie w przeglądarce)",
-        "log_done": "Gotowe: urządzenie pojawi się, gdy tylko zgłosi się do brokera.",
         "log_error": "Błąd: {error}",
         "log_provisioned": "Konfiguracja wysłana; czekam 25 s, aż urządzenie się przełączy…",
-        "log_reconnect": "Ponowne łączenie…",
         "log_reconnect_station": "Ponowne łączenie dla trybu station…",
         "log_station": "Wysyłanie polecenia station…",
-        "log_wait": "Czekam na ponowne połączenie… ({error})",
-        "no_info": "nie otrzymano informacji o urządzeniu",
+        "log_gone": "Bluetooth zniknął, urządzenie może się już przełączać ({error})",
         "no_url": "(nieznany)",
         "title": "Parowanie urządzenia przez Bluetooth",
         "unavailable": "Web Bluetooth nie jest tu dostępny. Wymaga HTTPS (lub localhost) i Chrome/Edge.",
-        "log_device": "Urządzenie: {id}",
         "broker": "Broker",
         "wifi_psw": "Hasło Wi-Fi",
         "show_psw": "Pokaż hasło",
@@ -1580,7 +1576,7 @@
         "step_connected": "Połączono; wysyłanie Wi-Fi i brokera…",
         "step_switch": "Urządzenie przełącza się na Wi-Fi (maks. {value} s)…",
         "step_wait": "Czekam, aż urządzenie zgłosi się do brokera (maks. {value} s)…",
-        "step_done": "Gotowe: urządzenie jest na brokerze."
+        "step_done": "Gotowe: urządzenie jest połączone."
       },
       "chart": {
         "battery": "Bateria",

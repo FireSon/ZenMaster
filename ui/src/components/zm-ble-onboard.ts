@@ -83,13 +83,12 @@ export class ZmBleOnboard extends LitElement {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     const token = Array.from({ length: 16 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    let deviceId = '', deviceSn = '', paired = '';
+    let paired = '';
     // what goes to the device, with the Wi-Fi password and the token masked, so the log can be shown or shared
     this._ble.onSend = (m) => this._say('→ ' + JSON.stringify(m, (k, v) => (k === 'password' || k === 'token' ? '***' : v)));
     this._ble.onMessage = (m) => {
-      if (m && (m.deviceId || m.deviceSn)) { deviceId = m.deviceId ?? deviceId; deviceSn = m.deviceSn ?? deviceSn; }
       // the own broker lets this device in from its new address for 10 minutes
-      if (deviceId && deviceId !== paired) { paired = deviceId; void api.command('zendure_pair', { device_id: deviceId }).catch(() => undefined); }
+      if (m?.deviceId && m.deviceId !== paired) { paired = m.deviceId; void api.command('zendure_pair', { device_id: paired }).catch(() => undefined); }
       if (m?.method === 'BLESPP') void this._ble.write({ method: 'BLESPP_OK' });
       this._say('← ' + (typeof m === 'string' ? m : JSON.stringify(m)));
     };
@@ -103,24 +102,20 @@ export class ZmBleOnboard extends LitElement {
       await sleep(2000);
       await this._ble.write({ AM: 3, homeId: 64847, iotUrl, messageId: 1002, method: 'token', password: pwd, ssid, timeZone: 'GMT+08:00', token });
       await sleep(2000);
-      if (!this._ble.connected) { this._say(t('ui.ble.log_reconnect_station', 'Herverbinden voor station…')); await this._ble.reconnect(); }
-      this._say(t('ui.ble.log_station', 'Station-command versturen…'));
-      await this._ble.write({ messageId: 1003, method: 'station' });
+      // station switches it over; a device that is already gone from Bluetooth may be on its way to the network
+      try {
+        if (!this._ble.connected) { this._say(t('ui.ble.log_reconnect_station', 'Herverbinden voor station…')); await this._ble.reconnect(); }
+        this._say(t('ui.ble.log_station', 'Station-command versturen…'));
+        await this._ble.write({ messageId: 1003, method: 'station' });
+      } catch (e: any) {
+        this._say(t('ui.ble.log_gone', 'Bluetooth is weg, het apparaat schakelt mogelijk al om ({error})', { error: e?.message ?? e }));
+      }
       this._say(t('ui.ble.log_provisioned', 'Provisioning verstuurd; 25 s wachten terwijl het apparaat omschakelt…'));
       await sleep(25000);
-      const deadline = Date.now() + 90000;
-      while (!deviceId && Date.now() < deadline) {
-        try {
-          if (!this._ble.connected) { this._say(t('ui.ble.log_reconnect', 'Herverbinden…')); await this._ble.reconnect(); }
-          await this._ble.write({ messageId: '1', method: 'getInfo', timestamp: Date.now() });
-        } catch (e: any) {
-          this._say(t('ui.ble.log_wait', 'Wacht op herverbinding… ({error})', { error: e?.message ?? e }));
-        }
-        await new Promise((r) => setTimeout(r, 1500));
-      }
-      if (!deviceId) throw new Error(t('ui.ble.no_info', 'geen device-info ontvangen'));
-      this._say(t('ui.ble.log_device', 'Apparaat: {id}', { id: deviceId + (deviceSn ? ' / ' + deviceSn : '') }));
-      this._say(t('ui.ble.log_done', 'Klaar: het apparaat verschijnt zodra het zich op de broker meldt.'));  // the driver builds it from its first broker report
+      // done once Home Assistant sees the device on the broker or the network
+      this._say(t('ui.ble.step_wait', STEPS.wait, { value: 90 }));
+      await api.command('zendure_arrived', { sn: this.sn });
+      this._say(t('ui.ble.step_done', 'Klaar: het apparaat is verbonden.'));
       this._done = true;
     } catch (e: any) {
       this._say(t('ui.ble.log_error', 'Fout: {error}', { error: e?.message ?? String(e) }));
@@ -141,7 +136,7 @@ export class ZmBleOnboard extends LitElement {
         this._say(t(`ui.ble.step_${step}`, STEPS[step], { value }));
         this._seconds = 0;
       });
-      this._say(t('ui.ble.step_done', 'Klaar: het apparaat is op de broker.'));
+      this._say(t('ui.ble.step_done', 'Klaar: het apparaat is verbonden.'));
       this._done = true;
     } catch (e: any) {
       this._say(t('ui.ble.log_error', 'Fout: {error}', { error: e?.message ?? String(e) }));

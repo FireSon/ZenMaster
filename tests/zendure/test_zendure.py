@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import time
+from contextlib import nullcontext
 from types import SimpleNamespace
 from datetime import datetime, timezone
 
@@ -980,9 +981,40 @@ def test_provision_fails_without_an_answer(monkeypatch) -> None:
         # the device never names its id nor reports on the broker: asked with getInfo until the deadline, then the error
         d = provision_device(monkeypatch, ble := FakeBle(device_id=""))
         ble.on_station = lambda: None
-        with pytest.raises(ProvisionError, match="no report on the broker"):
+        with pytest.raises(ProvisionError, match="not on the broker or the network"):
             await d.provision("home", "pw", no_step)
         assert {"messageId": "1", "method": "getInfo"}.items() <= ble.written[-1].items()
+
+    asyncio.run(scenario())
+
+
+def test_provision_is_done_once_the_device_answers_over_wifi(monkeypatch) -> None:
+    # gone from Bluetooth right after the network message: done once its own serial answers, also at a new address, never on another serial
+    async def scenario() -> None:
+        for sn_at, found in (({"new": "own"}, True), ({"old": "own"}, True), ({"new": "other"}, False), ({}, False)):
+            d = provision_device(monkeypatch, ble := FakeBle())
+            answers = {ip: d.sn if who == "own" else who for ip, who in sn_at.items()}
+            d.ip, write = "old", d._ble_write
+
+            async def probe(hass, ip, answers=answers):
+                return {"sn": answers[ip]} if ip in answers else None
+
+            async def find_address(device):
+                device.ip = "new"
+
+            async def no_link(read=True):
+                return False
+
+            async def write_and_go(command, d=d, ble=ble, write=write):
+                done = await write(command)
+                if command["method"] == "token":
+                    ble.is_connected, d._ble_connect = False, no_link
+                return done
+
+            d.driver.probe, d.driver.find_address, d._ble_write = probe, find_address, write_and_go
+            with nullcontext() if found else pytest.raises(ProvisionError, match="not on the broker or the network"):
+                await d.provision("home", "pw", no_step)
+            assert "station" not in [m.get("method") for m in ble.written]
 
     asyncio.run(scenario())
 
@@ -1000,7 +1032,7 @@ def test_provision_tells_its_steps_and_stops_at_the_first_report_on_the_broker(m
         d = provision_device(monkeypatch, FakeBle())
         monkeypatch.setattr(device_module, "PROVISION_SWITCH_S", 0.05)
         d._on_broker.set()
-        with pytest.raises(ProvisionError, match="no report on the broker"):
+        with pytest.raises(ProvisionError, match="not on the broker or the network"):
             await d.provision("home", "pw", no_step)
         d = provision_device(monkeypatch, ble := FakeBle())
         d._on_broker.set()
@@ -1010,7 +1042,7 @@ def test_provision_tells_its_steps_and_stops_at_the_first_report_on_the_broker(m
         # a report over the cloud is not the broker
         d = provision_device(monkeypatch, ble := FakeBle())
         ble.on_station = lambda: d.driver._on_device_message(object(), ConnectionType.CLOUD, "", "gDa3tb", "simdev", "properties/report", {})
-        with pytest.raises(ProvisionError, match="no report on the broker"):
+        with pytest.raises(ProvisionError, match="not on the broker or the network"):
             await d.provision("home", "pw", no_step)
 
     asyncio.run(scenario())

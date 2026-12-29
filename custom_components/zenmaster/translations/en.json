@@ -1555,18 +1555,14 @@
         "log_broker": "Broker: {url}",
         "log_connected": "Connected: {name}",
         "log_connecting": "Connecting… (pick the device in the browser)",
-        "log_done": "Done: the device appears as soon as it reports to the broker.",
         "log_error": "Error: {error}",
         "log_provisioned": "Provisioning sent; waiting 25 s while the device switches over…",
-        "log_reconnect": "Reconnecting…",
         "log_reconnect_station": "Reconnecting for station…",
         "log_station": "Sending station command…",
-        "log_wait": "Waiting for reconnection… ({error})",
-        "no_info": "no device info received",
+        "log_gone": "Bluetooth is gone, the device may already be switching over ({error})",
         "no_url": "(unknown)",
         "title": "Pair device via Bluetooth",
         "unavailable": "Web Bluetooth is not available here. Requires HTTPS (or localhost) and Chrome/Edge.",
-        "log_device": "Device: {id}",
         "broker": "Broker",
         "wifi_psw": "Wi-Fi password",
         "show_psw": "Show password",
@@ -1580,7 +1576,7 @@
         "step_connected": "Connected; sending Wi-Fi and broker…",
         "step_switch": "The device switches over to Wi-Fi (max. {value} s)…",
         "step_wait": "Waiting for the device to report to the broker (max. {value} s)…",
-        "step_done": "Done: the device is on the broker."
+        "step_done": "Done: the device is connected."
       },
       "chart": {
         "battery": "Battery",
