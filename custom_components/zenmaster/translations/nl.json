@@ -1569,6 +1569,7 @@
         "log_device": "Apparaat: {id}",
         "broker": "Broker",
         "wifi_psw": "Wifi-wachtwoord",
+        "show_psw": "Wachtwoord tonen",
         "wifi_ssid": "Wifi-netwerk",
         "route_web": "Deze browser",
         "route_ha": "Home Assistant",

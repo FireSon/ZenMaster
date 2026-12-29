@@ -1569,6 +1569,7 @@
         "log_device": "Urządzenie: {id}",
         "broker": "Broker",
         "wifi_psw": "Hasło Wi-Fi",
+        "show_psw": "Pokaż hasło",
         "wifi_ssid": "Sieć Wi-Fi",
         "route_web": "Ta przeglądarka",
         "route_ha": "Home Assistant",

@@ -1569,6 +1569,7 @@
         "log_device": "Gerät: {id}",
         "broker": "Broker",
         "wifi_psw": "WLAN-Passwort",
+        "show_psw": "Passwort anzeigen",
         "wifi_ssid": "WLAN-Netzwerk",
         "route_web": "Dieser Browser",
         "route_ha": "Home Assistant",

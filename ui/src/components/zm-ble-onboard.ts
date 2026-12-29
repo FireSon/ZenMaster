@@ -38,6 +38,8 @@ export class ZmBleOnboard extends LitElement {
   @state() private _ssid = (() => { try { return localStorage.getItem('zm-ble-ssid') ?? ''; } catch { return ''; } })();
   @state() private _pwd = (() => { try { return localStorage.getItem('zm-ble-psw') ?? ''; } catch { return ''; } })();
 
+  @state() private _show = false;  // the password readable
+
   static styles = [
     tokens,
     css`
@@ -55,6 +57,11 @@ export class ZmBleOnboard extends LitElement {
       .tabs button:disabled { opacity: 0.45; cursor: default; }
       .hint { font-family: var(--zm-font-body); font-size: var(--zm-fs-m); color: var(--zm-text-dim); margin: 4px 0 12px; word-break: break-all; }
       input.zin { width: 100%; background: var(--zm-card); color: var(--zm-text); border: 1px solid var(--zm-border); border-radius: 7px; font-family: var(--zm-font-body); font-weight: 700; font-size: var(--zm-fs-m); padding: 4px 9px; box-sizing: border-box; }
+      .psw { position: relative; }
+      .psw input { padding-right: 38px; }
+      .psw input.masked { -webkit-text-security: disc; }
+      .psw button { position: absolute; right: 0; top: 0; bottom: 0; width: 36px; border: none; background: none; color: var(--zm-text-dim); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+      .psw button[aria-pressed='true'] { color: var(--zm-primary); }
       .btn { width: 100%; border: none; border-radius: 11px; background: var(--zm-primary); color: #fff; font-family: var(--zm-font-display); font-weight: 600; font-size: var(--zm-fs-m); padding: 11px; cursor: pointer; box-shadow: 0 2px 8px var(--zm-primary-soft); }
       .btn:disabled { opacity: 0.5; cursor: default; }
       .log { margin-top: 12px; max-height: 220px; overflow: auto; background: var(--zm-card-2); border-radius: 10px; padding: 8px 10px; font-family: ui-monospace, monospace; font-size: var(--zm-fs-s); color: var(--zm-text-dim); white-space: pre-wrap; word-break: break-all; }
@@ -164,11 +171,15 @@ export class ZmBleOnboard extends LitElement {
           <div class="hint">${t('ui.ble.broker', 'Broker')}: ${this._iotUrl || t('ui.ble.no_url', '(onbekend)')}${this.bleName ? ' · ' + this.bleName : ''}</div>
           <div class="row">
             <label>${t('ui.ble.wifi_ssid', 'Wifi-netwerk')}</label>
-            <input class="zin" type="text" .value=${this._ssid} @input=${(e: Event) => (this._ssid = (e.target as HTMLInputElement).value)} />
+            <input class="zin" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" .value=${this._ssid} @input=${(e: Event) => (this._ssid = (e.target as HTMLInputElement).value)} />
           </div>
           <div class="row">
             <label>${t('ui.ble.wifi_psw', 'Wifi-wachtwoord')}</label>
-            <input class="zin" type="password" autocomplete="new-password" .value=${this._pwd} @input=${(e: Event) => (this._pwd = (e.target as HTMLInputElement).value)} />
+            <!-- a text field masked by its style: in a password field the browser can fill in a password of its own -->
+            <div class="psw">
+              <input class="zin ${this._show ? '' : 'masked'}" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" .value=${this._pwd} @input=${(e: Event) => (this._pwd = (e.target as HTMLInputElement).value)} />
+              <button type="button" aria-pressed=${this._show} title=${t('ui.ble.show_psw', 'Wachtwoord tonen')} aria-label=${t('ui.ble.show_psw', 'Wachtwoord tonen')} @click=${() => (this._show = !this._show)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+            </div>
           </div>
           <button class="btn" ?disabled=${this._busy || !this._ssid || !this._iotUrl} @click=${this._done ? this._close : this._start}>${this._busy ? t('ui.ble.busy', 'Bezig…') : this._done ? t('ui.common.close', 'Sluiten') : t('ui.ble.connect', 'Verbinden')}</button>
           ${this._log.length ? html`<div class="log">${this._log.join('\n')}${this._seconds === null ? nothing : ` ${this._seconds} s`}</div>` : nothing}
