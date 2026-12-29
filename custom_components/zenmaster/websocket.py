@@ -353,8 +353,13 @@ async def ws_zendure_provision(hass, connection, msg):
     if not bluetooth.async_scanner_count(hass, connectable=True):
         connection.send_error(msg["id"], "no_bluetooth", "Home Assistant has no Bluetooth adapter or proxy that can connect")
         return
+
+    # each step goes to the panel as an event of this command, the result follows at the end
+    def step(name: str, value: int) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], {"step": name, "value": value}))
+
     try:
-        await device.provision(msg["ssid"], msg["password"])
+        await device.provision(msg["ssid"], msg["password"], step)
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "failed", str(err))
         return

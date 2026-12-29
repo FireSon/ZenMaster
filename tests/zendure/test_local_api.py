@@ -1,5 +1,6 @@
 """Local control: the register reply with the API address, and the API ZenMaster answers for its own devices."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -224,7 +225,7 @@ async def test_energy_report_time_sync_and_firmware_report() -> None:
 
 
 async def test_broker_time_sync_switches_the_log_upload_off() -> None:
-    device = SimpleNamespace(ip="127.0.0.1", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None)
+    device = SimpleNamespace(ip="127.0.0.1", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event())
     driver = broker_driver({"HED4NENBN470562": device})
     local(driver)
     broker, port = await start(driver)

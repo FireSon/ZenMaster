@@ -1439,10 +1439,6 @@
         "name": "MQTT-log",
         "description": "Schrijft elk ruw MQTT-bericht, met geheimen gemaskeerd, naar zenmaster_mqtt.jsonl in de configmap van Home Assistant (20 MB per bestand, 3 oude bestanden bewaard)"
       },
-      "diagnostics": {
-        "name": "Diagnose",
-        "description": "Toont het tabblad Diagnose in het paneel, met de logregels van ZenMaster."
-      },
       "log_level": {
         "name": "Logniveau",
         "description": "Wat ZenMaster logt. Default laat het aan Home Assistant (waarschuwingen en fouten); info en debug loggen meer, ook naar het logbestand van Home Assistant."
@@ -1578,7 +1574,12 @@
         "route_ha": "Home Assistant",
         "hint_web": "Via de Bluetooth van dit apparaat; houd het naast de accu.",
         "hint_ha": "Via de Bluetooth van Home Assistant of een Bluetooth-proxy.",
-        "log_ha": "Home Assistant verbindt via Bluetooth; dit kan ruim twee minuten duren…"
+        "log_ha": "Home Assistant verbindt via Bluetooth…",
+        "step_retry": "Geen verbinding, poging {value}…",
+        "step_connected": "Verbonden; wifi en broker versturen…",
+        "step_switch": "Het apparaat schakelt over naar wifi (max. {value} s)…",
+        "step_wait": "Wachten tot het apparaat zich op de broker meldt (max. {value} s)…",
+        "step_done": "Klaar: het apparaat is op de broker."
       },
       "chart": {
         "battery": "Accu",
@@ -1869,6 +1870,12 @@
       },
       "log": {
         "seg_writes": "Schrijfacties",
+        "connection": "Verbinding",
+        "link_offline": "Offline",
+        "link_local": "Lokaal (broker)",
+        "link_zensdk": "Lokaal (zenSDK)",
+        "link_cloud": "Zendure-cloud, nog niet lokaal gekoppeld",
+        "link_ble": "Bluetooth",
         "seg_check": "Plan",
         "check": "Plan tegenover werkelijkheid",
         "check_hint": "verwacht om middernacht / gemeten (verschil)",

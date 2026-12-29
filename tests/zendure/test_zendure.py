@@ -861,13 +861,14 @@ def test_zensdk_full_path(monkeypatch) -> None:
 
 
 class FakeBle:
-    """A Bluetooth link that greets like a device, names its id on deviceInfo, and keeps what is written and paired."""
+    """A Bluetooth link that greets like a device, names its id on deviceInfo, reports on the broker after station, and keeps what is written and paired."""
 
     def __init__(self, device_id: str = "simdev") -> None:
         self.device_id = device_id
         self.is_connected = True
         self.written: list[dict] = []
         self.notify = None
+        self.on_station = lambda: None
 
     async def start_notify(self, char: str, callback) -> None:
         self.notify = callback
@@ -877,6 +878,8 @@ class FakeBle:
         self.written.append(message := json.loads(data))
         if message.get("method") == "deviceInfo" and self.device_id:
             self.notify(None, bytearray(json.dumps({"messageId": 101, "deviceId": self.device_id}).encode()))
+        if message.get("method") == "station":
+            asyncio.get_running_loop().call_later(0.01, self.on_station)
 
     async def disconnect(self) -> None:
         self.is_connected = False
@@ -888,8 +891,9 @@ class ProvisionError(Exception):
 
 def provision_device(monkeypatch, ble: FakeBle, own_broker: bool = True) -> ZendureSolarFlow:
     # a device with a Bluetooth address on a driver with the own or a configured broker; the waits of the sequence are zero
-    for name in ("PROVISION_STEP_S", "PROVISION_SWITCH_S", "PROVISION_POLL_S", "BLE_RETRY_S"):
+    for name in ("PROVISION_STEP_S", "PROVISION_SWITCH_S", "BLE_RETRY_S"):
         monkeypatch.setattr(device_module, name, 0)
+    monkeypatch.setattr(device_module, "PROVISION_POLL_S", 0.05)
     monkeypatch.setattr(device_module, "PROVISION_DEADLINE_S", 0.2)
     monkeypatch.setattr(device_module, "HomeAssistantError", ProvisionError)
     monkeypatch.setattr(device_module.bluetooth, "async_ble_device_from_address", lambda hass, address, connectable: object(), raising=False)
@@ -906,7 +910,13 @@ def provision_device(monkeypatch, ble: FakeBle, own_broker: bool = True) -> Zend
         d.driver.broker.server = None
         d.driver.mqtt_host = d.driver.broker_host = "10.0.0.5"
     d.driver.broker.pair = lambda device_id: ble.written.append({"pair": device_id})
+    d.driver.devices[d.sn] = d
+    ble.on_station = lambda: d.driver._on_device_message(object(), ConnectionType.LOCAL, "", "gDa3tb", "simdev", "properties/report", {})
     return d
+
+
+def no_step(name: str, value: int) -> None:
+    pass
 
 
 def test_provision_sends_the_panel_sequence(monkeypatch, caplog) -> None:
@@ -915,7 +925,7 @@ def test_provision_sends_the_panel_sequence(monkeypatch, caplog) -> None:
         tokens = []
         for _ in range(2):
             d = provision_device(monkeypatch, ble := FakeBle())
-            await d.provision("home", "s3cret-wifi")
+            await d.provision("home", "s3cret-wifi", no_step)
             assert ble.written == [
                 {"method": "BLESPP_OK"},
                 {"messageId": 101, "method": "deviceInfo", "slaveSN": "jump", "timeZone": "GMT+08:00"},
@@ -940,7 +950,7 @@ def test_provision_sends_the_panel_sequence(monkeypatch, caplog) -> None:
 def test_provision_opens_no_window_on_a_configured_broker(monkeypatch) -> None:
     async def scenario() -> None:
         d = provision_device(monkeypatch, ble := FakeBle(), own_broker=False)
-        await d.provision("home", "pw")
+        await d.provision("home", "pw", no_step)
         assert [m.get("method", m.get("pair")) for m in ble.written] == ["BLESPP_OK", "deviceInfo", "token", "station"]
         assert ble.written[2]["iotUrl"] == "10.0.0.5"
 
@@ -954,11 +964,11 @@ def test_provision_finds_a_device_without_an_address_by_its_name(monkeypatch) ->
         d.blemac = ""
         monkeypatch.setattr(device_module.bluetooth, "async_discovered_service_info", lambda hass, connectable: [], raising=False)
         with pytest.raises(ProvisionError, match="not reachable over Bluetooth"):
-            await d.provision("home", "pw")
+            await d.provision("home", "pw", no_step)
         assert ble.written == []
         # Home Assistant sees the name the serial gives: the address is learned from it and the sequence runs
         monkeypatch.setattr(device_module.bluetooth, "async_discovered_service_info", lambda hass, connectable: [SimpleNamespace(name=d.ble_name, address="11:22:33:44:55:66")], raising=False)
-        await d.provision("home", "pw")
+        await d.provision("home", "pw", no_step)
         assert d.blemac == "11:22:33:44:55:66"
         assert [m["method"] for m in ble.written if "method" in m][:4] == ["BLESPP_OK", "deviceInfo", "token", "station"]
 
@@ -967,11 +977,53 @@ def test_provision_finds_a_device_without_an_address_by_its_name(monkeypatch) ->
 
 def test_provision_fails_without_an_answer(monkeypatch) -> None:
     async def scenario() -> None:
-        # the device never names its id: asked with getInfo until the deadline, then no answer
+        # the device never names its id nor reports on the broker: asked with getInfo until the deadline, then the error
         d = provision_device(monkeypatch, ble := FakeBle(device_id=""))
-        with pytest.raises(ProvisionError, match="no answer over Bluetooth"):
-            await d.provision("home", "pw")
+        ble.on_station = lambda: None
+        with pytest.raises(ProvisionError, match="no report on the broker"):
+            await d.provision("home", "pw", no_step)
         assert {"messageId": "1", "method": "getInfo"}.items() <= ble.written[-1].items()
+
+    asyncio.run(scenario())
+
+
+def test_provision_tells_its_steps_and_stops_at_the_first_report_on_the_broker(monkeypatch) -> None:
+    async def scenario() -> None:
+        # new on the broker: its first report ends the switch
+        d = provision_device(monkeypatch, FakeBle())
+        monkeypatch.setattr(device_module, "PROVISION_SWITCH_S", 5)
+        steps: list = []
+        started = time.time()
+        await d.provision("home", "pw", lambda name, value: steps.append((name, value)))
+        assert steps == [("connected", 0), ("switch", 5)] and time.time() - started < 2
+        # already on the broker: a report during the switch does not count, one after it does
+        d = provision_device(monkeypatch, FakeBle())
+        monkeypatch.setattr(device_module, "PROVISION_SWITCH_S", 0.05)
+        d._on_broker.set()
+        with pytest.raises(ProvisionError, match="no report on the broker"):
+            await d.provision("home", "pw", no_step)
+        d = provision_device(monkeypatch, ble := FakeBle())
+        d._on_broker.set()
+        report = ble.on_station
+        ble.on_station = lambda: asyncio.get_running_loop().call_later(0.1, report)
+        await d.provision("home", "pw", no_step)
+        # a report over the cloud is not the broker
+        d = provision_device(monkeypatch, ble := FakeBle())
+        ble.on_station = lambda: d.driver._on_device_message(object(), ConnectionType.CLOUD, "", "gDa3tb", "simdev", "properties/report", {})
+        with pytest.raises(ProvisionError, match="no report on the broker"):
+            await d.provision("home", "pw", no_step)
+
+    asyncio.run(scenario())
+
+
+def test_provision_tells_each_new_try_to_connect(monkeypatch) -> None:
+    async def scenario() -> None:
+        d = provision_device(monkeypatch, FakeBle())
+        monkeypatch.setattr(device_module.bluetooth, "async_ble_device_from_address", lambda hass, address, connectable: None, raising=False)
+        steps: list = []
+        with pytest.raises(ProvisionError, match="not reachable over Bluetooth"):
+            await d.provision("home", "pw", lambda name, value: steps.append((name, value)))
+        assert steps == [("retry", 2), ("retry", 3)]
 
     asyncio.run(scenario())
 

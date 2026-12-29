@@ -1439,10 +1439,6 @@
         "name": "Journal MQTT",
         "description": "Écrit chaque message MQTT brut, secrets masqués, dans zenmaster_mqtt.jsonl du dossier de configuration de Home Assistant (20 Mo par fichier, 3 anciens fichiers conservés)"
       },
-      "diagnostics": {
-        "name": "Diagnostic",
-        "description": "Affiche l'onglet Diagnostic dans le panneau, avec les lignes de journal de ZenMaster."
-      },
       "log_level": {
         "name": "Niveau de journal",
         "description": "Ce que ZenMaster journalise. Default laisse le choix à Home Assistant (avertissements et erreurs) ; info et debug journalisent davantage, aussi dans le fichier journal de Home Assistant."
@@ -1578,7 +1574,12 @@
         "route_ha": "Home Assistant",
         "hint_web": "Par le Bluetooth de cet appareil ; gardez-le à côté de la batterie.",
         "hint_ha": "Par le Bluetooth de Home Assistant ou un proxy Bluetooth.",
-        "log_ha": "Home Assistant se connecte par Bluetooth ; cela peut prendre plus de deux minutes…"
+        "log_ha": "Home Assistant se connecte par Bluetooth…",
+        "step_retry": "Pas de connexion, tentative {value}…",
+        "step_connected": "Connecté ; envoi du Wi-Fi et du broker…",
+        "step_switch": "L'appareil bascule vers le Wi-Fi (max. {value} s)…",
+        "step_wait": "Attente que l'appareil se signale au broker (max. {value} s)…",
+        "step_done": "Terminé : l'appareil est sur le broker."
       },
       "chart": {
         "battery": "Batterie",
@@ -1887,6 +1888,12 @@
       },
       "log": {
         "seg_writes": "Écritures",
+        "connection": "Connexion",
+        "link_offline": "Hors ligne",
+        "link_local": "Local (broker)",
+        "link_zensdk": "Local (zenSDK)",
+        "link_cloud": "Cloud Zendure, pas encore appairé en local",
+        "link_ble": "Bluetooth",
         "seg_check": "Plan",
         "check": "Plan face à la réalité",
         "check_hint": "attendu à minuit / mesuré (écart)",

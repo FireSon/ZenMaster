@@ -201,23 +201,26 @@ def provision(monkeypatch, device, scanners: int = 1, sn: str = "AB3CD9") -> lis
     monkeypatch.setattr(websocket, "HomeAssistantError", ProvisionError)
     monkeypatch.setattr(websocket.bluetooth, "async_scanner_count", lambda hass, connectable: scanners)
     coord = types.SimpleNamespace(distribution=None, drivers={"zendure": types.SimpleNamespace(devices={"AB3CD9": device})})
+    monkeypatch.setattr(websocket.websocket_api, "event_message", lambda _id, event: event)
     connection = Connection()
+    connection.send_message = connection.results.append
     hass = types.SimpleNamespace(data={DOMAIN: {"entry": coord}})
     asyncio.run(websocket.ws_zendure_provision(hass, connection, {"id": 1, "sn": sn, "ssid": "home", "password": "s3cret-wifi"}))
     return connection.results
 
 
 def test_the_pairing_screen_provisions_a_device_over_the_bluetooth_of_home_assistant(monkeypatch) -> None:
-    # the device gets the network and the password as typed; its own error comes back as the answer
+    # the device gets the network and the password as typed; its steps come before the answer, its own error is the answer
     calls: list = []
 
-    async def ok(ssid, password):
+    async def ok(ssid, password, step):
         calls.append((ssid, password))
+        step("switch", 25)
 
-    async def unreachable(ssid, password):
+    async def unreachable(ssid, password, step):
         raise ProvisionError("SF800: not reachable over Bluetooth")
 
-    assert provision(monkeypatch, types.SimpleNamespace(provision=ok)) == [{"ok": True}]
+    assert provision(monkeypatch, types.SimpleNamespace(provision=ok)) == [{"step": "switch", "value": 25}, {"ok": True}]
     assert calls == [("home", "s3cret-wifi")]
     assert provision(monkeypatch, types.SimpleNamespace(provision=unreachable)) == [{"error": "failed", "message": "SF800: not reachable over Bluetooth"}]
 
@@ -226,7 +229,7 @@ def test_provisioning_is_refused_without_a_device_or_a_connectable_adapter(monke
     # an unknown serial and a Home Assistant without a connectable adapter or proxy are answered at once, the device is not asked
     calls: list = []
 
-    async def ok(ssid, password):
+    async def ok(ssid, password, step):
         calls.append((ssid, password))
 
     assert provision(monkeypatch, types.SimpleNamespace(provision=ok), sn="unknown") == [{"error": "not_found", "message": "zendure"}]

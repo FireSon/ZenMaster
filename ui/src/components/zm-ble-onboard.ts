@@ -6,6 +6,14 @@ import { byKind } from '../service/drivers.js';
 import { t } from '../service/i18n.js';
 import { api } from '../service/api.js';
 
+// the steps Home Assistant reports while it pairs a device; value is the attempt or the longest wait in seconds
+const STEPS: Record<string, string> = {
+  retry: 'Geen verbinding, poging {value}…',
+  connected: 'Verbonden; wifi en broker versturen…',
+  switch: 'Het apparaat schakelt over naar wifi (max. {value} s)…',
+  wait: 'Wachten tot het apparaat zich op de broker meldt (max. {value} s)…',
+};
+
 // BLE onboarding: provisions a Zendure (WiFi + MQTT broker) over Web Bluetooth or over Home Assistant's own Bluetooth, then registers it.
 // The broker is ZenMaster's own (or the configured one); the network name and password are typed here and not stored in HA.
 export class ZmBleOnboard extends LitElement {
@@ -16,6 +24,7 @@ export class ZmBleOnboard extends LitElement {
   @state() private _log: string[] = [];
   @state() private _busy = false;
   @state() private _done = false;
+  @state() private _seconds: number | null = null;  // how long the running step takes, null when none runs
   @state() private _route: 'web' | 'ha' = ZendureBle.available() ? 'web' : 'ha';  // whose Bluetooth talks to the device
 
   private _ble = new ZendureBle();
@@ -114,17 +123,24 @@ export class ZmBleOnboard extends LitElement {
     }
   }
 
-  // Home Assistant's Bluetooth does the same sequence in one call: it answers once the device named its id, or with why it did not
+  // Home Assistant's Bluetooth does the same sequence in one call: it tells each step, and answers once the device is on the broker or with why it is not
   private async _startHa(ssid: string, pwd: string) {
+    this._seconds = 0;
+    const timer = setInterval(() => (this._seconds! += 1), 1000);
     try {
       this._say(t('ui.ble.log_broker', 'Broker: {url}', { url: this._iotUrl || t('ui.ble.empty', '(leeg)') }));
-      this._say(t('ui.ble.log_ha', 'Home Assistant verbindt via Bluetooth; dit kan ruim twee minuten duren…'));
-      await api.command('zendure_provision', { sn: this.sn, ssid, password: pwd });
-      this._say(t('ui.ble.log_done', 'Klaar: het apparaat verschijnt zodra het zich op de broker meldt.'));
+      this._say(t('ui.ble.log_ha', 'Home Assistant verbindt via Bluetooth…'));
+      await api.provision({ sn: this.sn, ssid, password: pwd }, ({ step, value }) => {
+        this._say(t(`ui.ble.step_${step}`, STEPS[step], { value }));
+        this._seconds = 0;
+      });
+      this._say(t('ui.ble.step_done', 'Klaar: het apparaat is op de broker.'));
       this._done = true;
     } catch (e: any) {
       this._say(t('ui.ble.log_error', 'Fout: {error}', { error: e?.message ?? String(e) }));
     } finally {
+      clearInterval(timer);
+      this._seconds = null;
       this._busy = false;
     }
   }
@@ -155,7 +171,7 @@ export class ZmBleOnboard extends LitElement {
             <input class="zin" type="password" autocomplete="new-password" .value=${this._pwd} @input=${(e: Event) => (this._pwd = (e.target as HTMLInputElement).value)} />
           </div>
           <button class="btn" ?disabled=${this._busy || !this._ssid || !this._iotUrl} @click=${this._done ? this._close : this._start}>${this._busy ? t('ui.ble.busy', 'Bezig…') : this._done ? t('ui.common.close', 'Sluiten') : t('ui.ble.connect', 'Verbinden')}</button>
-          ${this._log.length ? html`<div class="log">${this._log.join('\n')}</div>` : nothing}
+          ${this._log.length ? html`<div class="log">${this._log.join('\n')}${this._seconds === null ? nothing : ` ${this._seconds} s`}</div>` : nothing}
         </div>
       </div>
     `;

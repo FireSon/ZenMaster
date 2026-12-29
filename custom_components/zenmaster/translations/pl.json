@@ -1439,10 +1439,6 @@
         "name": "Dziennik MQTT",
         "description": "Zapisuje każdą surową wiadomość MQTT, z zamaskowanymi sekretami, do zenmaster_mqtt.jsonl w folderze konfiguracji Home Assistant (20 MB na plik, zachowywane 3 stare pliki)"
       },
-      "diagnostics": {
-        "name": "Diagnostyka",
-        "description": "Pokazuje kartę Diagnostyka w panelu, z wierszami dziennika ZenMaster."
-      },
       "log_level": {
         "name": "Poziom logowania",
         "description": "Co ZenMaster zapisuje w dzienniku. Default zostawia to Home Assistant (ostrzeżenia i błędy); info i debug zapisują więcej, także do pliku dziennika Home Assistant."
@@ -1578,7 +1574,12 @@
         "route_ha": "Home Assistant",
         "hint_web": "Przez Bluetooth tego urządzenia; trzymaj je obok baterii.",
         "hint_ha": "Przez Bluetooth Home Assistant lub proxy Bluetooth.",
-        "log_ha": "Home Assistant łączy się przez Bluetooth; może to potrwać ponad dwie minuty…"
+        "log_ha": "Home Assistant łączy się przez Bluetooth…",
+        "step_retry": "Brak połączenia, próba {value}…",
+        "step_connected": "Połączono; wysyłanie Wi-Fi i brokera…",
+        "step_switch": "Urządzenie przełącza się na Wi-Fi (maks. {value} s)…",
+        "step_wait": "Czekam, aż urządzenie zgłosi się do brokera (maks. {value} s)…",
+        "step_done": "Gotowe: urządzenie jest na brokerze."
       },
       "chart": {
         "battery": "Bateria",
@@ -1794,6 +1795,12 @@
       },
       "log": {
         "seg_writes": "Zapisy",
+        "connection": "Połączenie",
+        "link_offline": "Offline",
+        "link_local": "Lokalnie (broker)",
+        "link_zensdk": "Lokalnie (zenSDK)",
+        "link_cloud": "Chmura Zendure, jeszcze niesparowane lokalnie",
+        "link_ble": "Bluetooth",
         "seg_check": "Plan",
         "check": "Plan a rzeczywistość",
         "check_hint": "oczekiwane o północy / zmierzone (różnica)",
