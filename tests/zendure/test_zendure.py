@@ -22,7 +22,7 @@ from custom_components.zenmaster.device import DeviceState
 from custom_components.zenmaster.sensor import HaSensor
 from custom_components.zenmaster.zendure.battery import ZendureBattery
 from custom_components.zenmaster.zendure.device import Command, ConnectionType
-from custom_components.zenmaster.zendure.solarflow import ZendureHub, ZendureHyper, ZendureLegacy, ZendureSolarFlow, _limits
+from custom_components.zenmaster.zendure.solarflow import LINE_AHEAD_S, ZendureHub, ZendureHyper, ZendureLegacy, ZendureSolarFlow, _limits
 from custom_components.zenmaster.zendure.driver import ZendureDriver
 from custom_components.zenmaster.distribution import Distribution
 from custom_components.zenmaster.const import DistributionMode
@@ -148,30 +148,58 @@ def test_hems_state_is_disabled_by_default() -> None:
     asyncio.run(scenario())
 
 
-def test_power_hyper_publishes_hemsep() -> None:
-    # the Hyper is steered over hemsEP behind hemsState 1: RAM on the device, the flag is written once and stays up
+def test_power_hyper_writes_limits() -> None:
+    # the Hyper takes the limits as one property write; a hems flag that is up overrules them and goes down first, once
     async def scenario() -> None:
         d = make_device(model="Hyper2000", cls=ZendureHyper)
-        d.connection = ConnectionType.LOCAL
-
-        d.power(600, DistributionMode.MANUAL)
-        topic, cmd = d.mqtt.published[0]
-        assert topic == "iot/gDa3tb/simdev/properties/write" and cmd["properties"] == {"hemsState": 1}  # raised once
-        _, cmd = d.mqtt.published[1]
-        assert cmd["properties"] == {"socSet": int(d.soc_max * 10), "minSoc": int(d.soc_min * 10)}  # the SoC limits once, behind the flag
-        topic, cmd = d.mqtt.published[2]
-        assert topic == "iot/gDa3tb/simdev/function/invoke" and cmd["function"] == "hemsEP" and cmd["arguments"]["outputPower"] == 600 and not {"socSet", "minSoc"} & set(cmd["arguments"])
-
-        d.power_since = 0.0  # the hold after the last command has passed
-        d.power(-400, DistributionMode.MANUAL)
-        _, cmd = d.mqtt.published[3]
-        assert cmd["function"] == "hemsEP" and cmd["arguments"]["chargePower"] == 400 and not {"socSet", "minSoc"} & set(cmd["arguments"])  # no second hemsState write
-
-        # stopping is 0 W over hemsEP, the flag stays up
+        d.connection, d.hems_state = ConnectionType.CLOUD, True
+        d.power(600, DistributionMode.SMART)
+        d.power(300, DistributionMode.SMART)  # a change goes out at once, as over zenSDK
+        d.power(-400, DistributionMode.SMART)
         d.power_off()
-        _, cmd = d.mqtt.published[4]
-        assert cmd["function"] == "hemsEP" and (cmd["arguments"]["outputPower"], cmd["arguments"]["chargePower"]) == (0, 0)
-        assert len(d.mqtt.published) == 5 and d.hems_state
+        assert [cmd["properties"] for topic, cmd in d.mqtt.published] == [{"hemsState": 0}, {"acMode": 2, "outputLimit": 600, "inputLimit": 0}, {"acMode": 2, "outputLimit": 300, "inputLimit": 0}, {"acMode": 1, "outputLimit": 0, "inputLimit": 400}, {"acMode": 2, "outputLimit": 0, "inputLimit": 0}]
+        d.unload()
+
+    asyncio.run(scenario())
+
+
+def test_hyper_is_read_all_the_time() -> None:
+    # every second while the power moves, every 2 s at the setpoint, and a new command brings the next reading closer; no control, no readings
+    async def scenario() -> None:
+        d = make_device(model="Hyper2000", cls=ZendureHyper)
+        d.connection, later, cancelled = ConnectionType.LOCAL, [], []
+        d.hass.loop.call_later = lambda delay, callback: later.append(delay) or SimpleNamespace(cancel=lambda: cancelled.append(delay))
+        d.power(500, DistributionMode.SMART)
+        d.mqtt_read()
+        d.power_since -= 11  # from rest a Hyper needs more than 10 s
+        d.mqtt_read()
+        d.power_actual = 500
+        d.mqtt_read()
+        assert later == [1, 1, 1, 2] and not d.reading
+        d.power(300, DistributionMode.SMART)
+        assert later[4:] == [1] and cancelled == [2]
+        d.allow_control = False
+        d.power_actual = 300
+        d.mqtt_read()
+        assert len(later) == 5
+        d.unload()
+
+    asyncio.run(scenario())
+
+
+def test_hyper_counts_for_the_second_of_the_meter(monkeypatch) -> None:
+    # the readings run ahead of the meter: a value that is 1 s old is compared with what the Hyper delivered then
+    async def scenario() -> None:
+        d = make_device(model="Hyper2000", cls=ZendureHyper)
+        d.connection, now = ConnectionType.LOCAL, [1000.0]
+        monkeypatch.setattr("custom_components.zenmaster.zendure.solarflow.time.time", lambda: now[0])
+        for watts in (300, 300, 300, 600):
+            d.update_properties({"properties": {"outputHomePower": watts}}, now[0])
+            now[0] += 1
+        now[0] -= 0.9
+        assert d.power_actual == 600 and d.power_metered(LINE_AHEAD_S + 1.0) == 300
+        now[0] += 2
+        assert d.power_metered(LINE_AHEAD_S + 1.0) == 600
         d.unload()
 
     asyncio.run(scenario())

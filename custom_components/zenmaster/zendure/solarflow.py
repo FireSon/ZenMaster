@@ -47,6 +47,7 @@ STREAM_TIMEOUT = 180.0  # zenSDK is polled every 2 s and BLE pushes continuously
 OFFLINE_POLLS = 5  # failed zenSDK rounds in a row before the device counts as offline
 POLL_S = 2  # s between two zenSDK readings, also after a failed one
 POLL_FAST_S = 0.25  # s between two while the power moves to a new setpoint; the first one after a command is skipped, no battery moves that soon
+READ_FAST_S = 1  # s between two on the broker while the power moves: a Hyper renews its measured power once a second
 POLL_FAST_MAX_S = 15  # s: a battery that passes its solar on may never reach the setpoint
 METER_S = 1.0  # s of battery power one meter message covers: the second before it arrives
 LINE_STEP_S = 0.1  # s between two points of the calculated power
@@ -78,7 +79,7 @@ def _limits(watts: int) -> dict:
 class ZendureSolarFlow(ZendureDevice, DistributionDevice):
     """Zendure battery device with MQTT/HTTP/BLE communication."""
 
-    HEMS = False  # steered over hemsEP: the hems flag is then raised and left up
+    BROKER_READ = False  # on the broker its power is asked for all the time, as zenSDK is read
     DEADBAND_W = 20  # W: a smaller change is not sent, the fleet gives it to the next device
     POWER_MAX_TIME = 5  # s a command has to show in the measured power: ZenSDK reports it after ~3.1 s (#1844), the broker after 1.1 to 2.4 s
 
@@ -305,9 +306,15 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
     def mqtt_read(self) -> None:
         """The measured power by name, every second until it is at the setpoint or has had its time."""
         self.mqtt_publish("properties/read", {"properties": ["outputHomePower", "gridInputPower"]})
-        self.reading = not self.power_reached(time.time())
-        if self.reading:
-            self.read_timer = self.hass.loop.call_later(1, self.mqtt_read)
+        # read all the time, fast until the power is at the setpoint; otherwise only after a command
+        self.reading = abs(self.power_actual - self.power_setpoint) > self.DEADBAND_W and time.time() - self.power_since < POLL_FAST_MAX_S if self.BROKER_READ else not self.power_reached(time.time())
+        if self.reading or (self.BROKER_READ and self.allow_control):
+            self.read_timer = self.hass.loop.call_later(READ_FAST_S if self.reading else POLL_S, self.mqtt_read)
+
+    @property
+    def followed(self) -> bool:
+        # its power is read all the time: a new setpoint goes out at once, and the meter is compared with the second it covers
+        return self.connection == ConnectionType.ZENSDK or (self.BROKER_READ and self.connection in (ConnectionType.CLOUD, ConnectionType.LOCAL))
 
     def entity_write(self, entity, value):
         self.properties_write({entity.vendor_id: value})
@@ -351,9 +358,9 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         if self.passing and watts > 0 and mode not in (DistributionMode.INDIVIDUAL, DistributionMode.MANUAL):
             watts = min(self.power_profile[0].power, watts + self.solar)
 
-        # where the meter steers, a change goes out at once over zenSDK; otherwise the device first gets POWER_MAX_TIME to follow its last command
+        # where the meter steers, a change goes out at once to a device that is read all the time; otherwise the device first gets POWER_MAX_TIME to follow its last command
         now = time.time()
-        direct = self.connection == ConnectionType.ZENSDK and not self._silent and mode not in (DistributionMode.OFF, DistributionMode.INDIVIDUAL)
+        direct = self.followed and not self._silent and mode not in (DistributionMode.OFF, DistributionMode.INDIVIDUAL)
         changed = direct and abs(watts - self.power_setpoint) >= self.DEADBAND_W
         if not changed and not self.power_reached(now) and now - self.power_since < self.POWER_MAX_TIME:
             return self.power_actual
@@ -365,7 +372,9 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             # over the broker the device reports on its own clock: ask for the measured power until it is in
             if not self.reading and hasattr(self.hass.loop, "call_later"):
                 self.reading = True
-                self.read_timer = self.hass.loop.call_later(1, self.mqtt_read)
+                if self.read_timer is not None:
+                    self.read_timer.cancel()
+                self.read_timer = self.hass.loop.call_later(READ_FAST_S, self.mqtt_read)
         elif self.connection != ConnectionType.OFFLINE:
             # over zenSDK the calculated power follows every setpoint sent, and a jump from rest is a measurement of the device itself
             if self.connection == ConnectionType.ZENSDK:
@@ -383,8 +392,8 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             self.mqtt_power_off()
         elif self.connection != ConnectionType.OFFLINE:
             self.device_queue.put_nowait((Command.POWER, _limits(0)))
-        # the hems flag down on its own write after the 0 W, only when the device reports it up and is not steered behind it
-        if self.hems_state and not self.HEMS:
+        # the hems flag down on its own write after the 0 W, only when the device reports it up
+        if self.hems_state:
             self.hems_state = False
             self.entity_write(self.entities["hemsState"], 0)
         self.setpoint.update_value(0)
@@ -519,7 +528,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
                     self.on_invalidate()
         if not self.ip and (ip := payload.get("ip")):
             self.set_ip(ip)
-        if self.connection != ConnectionType.ZENSDK:
+        if not self.followed:
             return
 
         # the stretch from the first movement after a jump from rest to the setpoint gives the rate; the wait is set per device, as the meter shows it
@@ -568,7 +577,7 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
 
     def power_metered(self, age: float = LINE_AHEAD_S) -> int:
         # what the device delivered over the second the meter value covers, from the setpoints sent and how it follows them
-        if self.connection != ConnectionType.ZENSDK:
+        if not self.followed:
             return self.power_actual
         self.meter_age = age
         self.line_to(now := time.time())
@@ -773,9 +782,9 @@ class ZendureHub(ZendureLegacy):
 
 
 class ZendureHyper(ZendureSolarFlow):
-    """Hyper 2000: steered over hemsEP behind hemsState 1, which the device applies from RAM. The flag is raised once and stays up, with the SoC limits written once after it: each of these writes is a flash write, and only with it up the device sends its fast energy report. Not deviceAutomation: it writes the Hyper flash."""
+    """Hyper 2000: steered over its limits and read over the broker. Not over hemsEP: behind hemsState 1 it obeys the HEMS of Zendure as well."""
 
-    HEMS = True
+    BROKER_READ = True
 
     def __init__(self, *args) -> None:
         super().__init__(*args)
@@ -789,15 +798,8 @@ class ZendureHyper(ZendureSolarFlow):
             self.properties_write({"autoModel": 0})
 
     def mqtt_power(self, watts: int) -> None:
-        # hemsEP counts only behind hemsState 1: raised once, when the device does not report it up; behind the flag the device keeps its own pair of SoC limits, written once after it
-        if not self.hems_state:
-            self.hems_state = True
-            self.entity_write(self.entities["hemsState"], 1)
-            self.properties_write({"socSet": int(self.soc_max * 10), "minSoc": int(self.soc_min * 10)})
-        # charge carries chargePower, discharge outputPower, freq 0 applies at once
-        arguments = {"outputPower": 0, "chargePower": -watts, "freq": 0, "mode": 9, "chargeMode": 3} if watts < 0 else {"outputPower": watts, "chargePower": 0, "freq": 0, "mode": 9}
-        self.mqtt_publish("function/invoke", {"function": "hemsEP", "arguments": arguments})
-
-    def mqtt_power_off(self) -> None:
-        # 0 W over hemsEP; the flag stays up
-        self.mqtt_power(0)
+        # hems overrules the limits while its flag is up, as an earlier version left it: down first
+        if self.hems_state:
+            self.hems_state = False
+            self.entity_write(self.entities["hemsState"], 0)
+        super().mqtt_power(watts)
