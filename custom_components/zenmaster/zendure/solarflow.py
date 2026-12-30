@@ -44,6 +44,7 @@ HTTP_HEADER = {"content-type": "application/json; charset=UTF-8"}
 HTTP_TIMEOUT = ClientTimeout(total=1)
 OFFLINE_TIMEOUT = 2400.0  # some devices report in bursts with more than a minute of silence in between
 STREAM_TIMEOUT = 180.0  # zenSDK is polled every 2 s and BLE pushes continuously: this long without a report is a lost device, not a burst
+BLE_REPORT_S = 2  # s a device gets to report over BLE after it is asked
 OFFLINE_POLLS = 5  # failed zenSDK rounds in a row before the device counts as offline
 POLL_S = 2  # s between two zenSDK readings, also after a failed one
 POLL_FAST_S = 0.25  # s between two while the power moves to a new setpoint; the first one after a command is skipped, no battery moves that soon
@@ -743,8 +744,14 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
             except Exception:
                 pass  # no luck connection
 
+        # online over BLE only once the device reports: a link without data is asked again every round
         if self.ble_name and await self._ble_connect():
-            self._connected(ConnectionType.BLE)
+            if self._msg_update + STREAM_TIMEOUT < time.time():
+                await self._ble_command({"properties": ["getAll"], "method": "read"})
+                await asyncio.sleep(BLE_REPORT_S)
+            # the broker may have brought it back in the meantime
+            if self.connection == ConnectionType.OFFLINE and self._msg_update + STREAM_TIMEOUT >= time.time():
+                self._connected(ConnectionType.BLE)
 
 
 class ZendureLegacy(ZendureSolarFlow):

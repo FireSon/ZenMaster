@@ -639,6 +639,42 @@ def test_a_silent_streaming_device_goes_offline_within_three_minutes(monkeypatch
     asyncio.run(scenario())
 
 
+def test_a_ble_link_without_data_is_asked_again_and_is_not_online(monkeypatch) -> None:
+    # after a restart the link comes up but the first request got no answer: every recovery asks again, and only a report puts the device online
+    async def scenario() -> None:
+        async def ble_up(self, read: bool = True) -> bool:
+            return True
+
+        async def command(self, command: dict, method: str | None = None) -> bool:
+            asked.append(command)
+            if len(asked) == 2:
+                self.update_properties({"properties": {"electricLevel": 55}}, time.time())
+            return True
+
+        asked: list[dict] = []
+        monkeypatch.setattr(zendure_module, "BLE_REPORT_S", 0)
+        monkeypatch.setattr(ZendureSolarFlow, "_ble_connect", ble_up)
+        monkeypatch.setattr(ZendureSolarFlow, "_ble_command", command)
+        d = make_device()
+        d.unload()  # the rounds are driven by hand
+        d.ip, d.ble_name = "", "Zen1"
+        await d.cmd_recover()
+        assert d.connection == ConnectionType.OFFLINE and asked == [{"properties": ["getAll"], "method": "read"}]
+        await d.cmd_recover()
+        assert d.connection == ConnectionType.BLE and len(asked) == 2
+        # back on the broker during the wait: it stays there
+        async def on_broker(self, command: dict, method: str | None = None) -> bool:
+            self.connection, self._msg_update = ConnectionType.LOCAL, time.time()
+            return True
+
+        monkeypatch.setattr(ZendureSolarFlow, "_ble_command", on_broker)
+        d.connection, d._msg_update = ConnectionType.OFFLINE, 0.0
+        await d.cmd_recover()
+        assert d.connection == ConnectionType.LOCAL
+
+    asyncio.run(scenario())
+
+
 def test_an_empty_reply_is_no_sign_of_life(monkeypatch) -> None:
     # {} over HTTP or the broker refreshes nothing and puts no device on zenSDK; a reply with data does both
     async def scenario() -> None:
