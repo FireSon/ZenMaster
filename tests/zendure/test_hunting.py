@@ -9,7 +9,7 @@ from test_zendure import ConnectionType, make_device, zendure_module
 from conftest import fake_hass
 from custom_components.zenmaster.const import DistributionMode
 from custom_components.zenmaster.device import DeviceState
-from custom_components.zenmaster.distribution import Distribution
+from custom_components.zenmaster.distribution import METER_AGE_MARGIN_S, Distribution
 
 STEP_S = 0.05  # s per step of the simulated batteries and meter
 SWITCH_S = 40  # s between switching the load
@@ -61,6 +61,25 @@ def hunt(monkeypatch, wait: float, rate: float, delay: float, mean: float, ramp:
         return sum(grid) / len(grid)
 
     return asyncio.run(scenario())
+
+
+def test_the_fleet_is_steered_on_less_than_the_measured_age(monkeypatch) -> None:
+    # an age that is taken too old makes the setpoints hunt, so the control stays a margin under it and never under 0; the measured age itself stays as it is
+    async def scenario() -> None:
+        dist, d, asked = Distribution(fake_hass(), "entry"), make_device(), []
+        d.unload()
+        d.state = DeviceState.ACTIVE
+        monkeypatch.setattr(d, "power_metered", lambda age: asked.append(age) or 0)
+        dist.devices.append(d)
+        for e in dist.entities.values():
+            e.hass = None
+        for age in (1.6, 0.1):
+            dist.meter_age = age
+            dist.update_telemetry(0)
+            assert dist.meter_age == age
+        assert asked == [pytest.approx(1.6 - METER_AGE_MARGIN_S), 0.0]
+
+    asyncio.run(scenario())
 
 
 # the limits lie between what this gives and what it gave before the calculated power ran ahead and the SF2400 AC started at its own rate, 29-12-2026

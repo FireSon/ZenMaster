@@ -60,6 +60,7 @@ REPLAY_HOURS = 24  # the window the export button pulls from the recorder
 METER_AGES = np.arange(26) / 10  # s the meter value can be old when it arrives, against the calculated power that runs 1 s ahead; it ran up to 2.45 s (27-12-2026)
 METER_AGE_AHEAD_S = 1.0  # s of that which is the calculated power running ahead (LINE_AHEAD_S), not the meter
 METER_AGE_START_S = 1.6  # s the meter value is taken to be old until it is measured: the middle of what it runs through
+METER_AGE_MARGIN_S = 0.3  # s under the measured age that is steered on: 0.5 s too old makes the setpoints hunt, too young costs next to nothing (30-12-2026)
 METER_AGE_MOVE_S = 15  # s after a new setpoint in which the age is measured: the device moves and the meter follows
 METER_AGE_KEEP = 0.99  # share of the counted jumps kept per measured meter value
 METER_AGE_RECENT = 0.9  # the same share for the last values only: they show the meter falling back
@@ -432,7 +433,7 @@ class Distribution(EntityDevice):
             if d.state <= DeviceState.EXTERNAL:
                 continue  # not ours: it sits in the meter reading like any other load
             # a passing device counts the DC solar that passes through as house baseline; the off-grid socket sits in the grid side only with smartMode 0, so only then it is added back with its sign (negative is a feed-in)
-            power = d.power_metered(self.meter_age)
+            power = d.power_metered(max(0.0, self.meter_age - METER_AGE_MARGIN_S))
             power_actual += power - (min(power, d.solar) if d.passing else 0) + (0 if d.smart_mode else d.grid_off_power)
             kwh += d.kwh * (d.soc - d.soc_min) / 100
             self.sp[d.power_phase or Phase.all] += d.power_setpoint  # Phase.all is 0, so a device without a known phase lands on the three-phase slot as well
