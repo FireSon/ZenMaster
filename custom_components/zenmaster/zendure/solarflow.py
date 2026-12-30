@@ -125,6 +125,8 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         self.packs_changed()
         self.home_input: int = 0
         self.home_output: int = 0
+        self.battery_input: int = 0
+        self.battery_output: int | None = None  # None until the packs are reported
         self.input_limit: int = 0  # the limits the device reports it works with: the echo of our last command
         self.output_limit: int = 0
         self.grid_state: int | None = None  # the last gridState, to notify once when the AC side loses the grid
@@ -504,6 +506,9 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
 
         # update the device entities
         for k, v in (payload.get("properties") or {}).items():
+            # at 0 W a device can keep repeating its last output: never more than its solar and its packs give
+            if k == "outputHomePower" and v and not self.power_setpoint and self.connection == ConnectionType.ZENSDK and self.battery_output is not None:
+                v = max(0, min(v, int(self.solar + self.battery_output - self.battery_input)))
             # update the entities; the state handling below must also run on unchanged values
             self.entity_update(k, v)
 

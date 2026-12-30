@@ -675,6 +675,35 @@ def test_a_ble_link_without_data_is_asked_again_and_is_not_online(monkeypatch) -
     asyncio.run(scenario())
 
 
+def test_at_zero_watts_the_output_is_no_more_than_solar_and_packs_give() -> None:
+    # SF2400_45 on 30-12: stopped, its packs charging from its own solar, and still repeating the 549 W of before
+    async def scenario() -> None:
+        d = make_device()
+        d.unload()
+        d.connection = ConnectionType.ZENSDK
+
+        def report(output: int, solar: int, from_pack: int, to_pack: int) -> None:
+            d.update_properties({"properties": {"packInputPower": from_pack, "outputPackPower": to_pack, "outputHomePower": output, "solarInputPower": solar}}, time.time())
+
+        d.power_setpoint = 550
+        report(549, 60, 489, 0)
+        assert d.home_output == d.power_actual == 549
+        d.power_setpoint = 0
+        report(549, 60, 0, 60)
+        assert d.home_output == d.power_actual == 0
+        # the short energy report on the broker repeats it as well
+        d.update_properties({"properties": {"outputHomePower": 549}}, time.time())
+        assert d.home_output == 0
+        # still running out after the stop, and full with its solar going on to the house: both are real
+        report(400, 60, 340, 0)
+        assert d.home_output == 400
+        report(298, 300, 0, 0)
+        report(298, 300, 0, 0)
+        assert d.home_output == 298
+
+    asyncio.run(scenario())
+
+
 def test_an_empty_reply_is_no_sign_of_life(monkeypatch) -> None:
     # {} over HTTP or the broker refreshes nothing and puts no device on zenSDK; a reply with data does both
     async def scenario() -> None:
