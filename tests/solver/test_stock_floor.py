@@ -57,15 +57,13 @@ def test_the_sun_after_the_low_keeps_its_room() -> None:
     assert _floor([0.20], sun=1.0)[1] == pytest.approx(1 - 2.0 / 36.0)
 
 
-def test_the_plan_holds_the_floor_and_stays_solvable() -> None:
-    # the live set with lows above every price in it: the second run knows the fleet's size and holds every pack at its floor
+def test_the_plan_puts_no_deadline_on_a_battery() -> None:
+    # the live set with lows above every price in it: no battery has to hold anything at the low, the price alone decides
     live, entries, now, hass = live_set()
     fleet = next(e for e in entries if isinstance(e, DistributionEntry))
     fleet._lows, fleet._lows_day = [1.0], str(now.date())
-    live.solar.data[:] *= 0.05  # little sun, so the floor is not all given away to it
-    at, share = fleet._floor(live, live.horizon)
-    assert share > 0.0
+    live.solar.data[:] *= 0.05  # little sun, so the share at the low is not all given away to it
+    assert fleet._floor(live, live.horizon)[1] > 0.0
     assert asyncio.run(live.run(now)) is not None
     for unit in fleet._units:
-        assert unit.soc.dest.data[12 + at] >= unit.soc.lower[at] - 1e-6
-        assert unit.soc.lower[at] > 0.0
+        assert not unit.soc.lower[1:live.horizon].any()

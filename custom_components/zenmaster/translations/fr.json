@@ -1403,6 +1403,10 @@
         "name": "Mot de passe",
         "description": "Mot de passe de l'app Zendure ; enregistré dans Home Assistant"
       },
+      "firmware_checked": {
+        "name": "Firmware vérifié",
+        "description": "Date de la dernière récupération de la liste des firmwares du compte ; cela se fait automatiquement tous les 30 jours"
+      },
       "broker_host": {
         "name": "Broker",
         "description": "Où les appareils rapportent : Home Assistant lui-même, sur sa propre adresse LAN"
@@ -1439,10 +1443,6 @@
         "name": "Journal MQTT",
         "description": "Écrit chaque message MQTT brut, secrets masqués, dans zenmaster_mqtt.jsonl du dossier de configuration de Home Assistant (20 Mo par fichier, 3 anciens fichiers conservés)"
       },
-      "diagnostics": {
-        "name": "Diagnostic",
-        "description": "Affiche l'onglet Diagnostic dans le panneau, avec les lignes de journal de ZenMaster."
-      },
       "log_level": {
         "name": "Niveau de journal",
         "description": "Ce que ZenMaster journalise. Default laisse le choix à Home Assistant (avertissements et erreurs) ; info et debug journalisent davantage, aussi dans le fichier journal de Home Assistant."
@@ -1470,6 +1470,7 @@
       "solar": "Solaire"
     },
     "button": {
+      "firmware_check": "Vérifier le firmware",
       "detect_phase": "Déterminer la phase depuis l'historique",
       "request_code": "Demander un code"
     },
@@ -1559,26 +1560,30 @@
         "log_broker": "Broker: {url}",
         "log_connected": "Connecté : {name}",
         "log_connecting": "Connexion… (choisissez l'appareil dans le navigateur)",
-        "log_done": "Terminé : l'appareil apparaît dès qu'il se signale au broker.",
         "log_error": "Erreur : {error}",
         "log_provisioned": "Provisionnement envoyé ; attente de 25 s pendant que l'appareil bascule…",
-        "log_reconnect": "Reconnexion…",
         "log_reconnect_station": "Reconnexion pour le mode station…",
         "log_station": "Envoi de la commande station…",
-        "log_wait": "Attente de la reconnexion… ({error})",
-        "no_info": "aucune info appareil reçue",
+        "log_gone": "Le Bluetooth est coupé, l'appareil bascule peut-être déjà ({error})",
         "no_url": "(inconnu)",
         "title": "Associer un appareil via Bluetooth",
         "unavailable": "Web Bluetooth n'est pas disponible ici. Nécessite HTTPS (ou localhost) et Chrome/Edge.",
-        "log_device": "Appareil : {id}",
         "broker": "Broker",
         "wifi_psw": "Mot de passe Wi-Fi",
+        "show_psw": "Afficher le mot de passe",
         "wifi_ssid": "Réseau Wi-Fi",
         "route_web": "Ce navigateur",
         "route_ha": "Home Assistant",
         "hint_web": "Par le Bluetooth de cet appareil ; gardez-le à côté de la batterie.",
         "hint_ha": "Par le Bluetooth de Home Assistant ou un proxy Bluetooth.",
-        "log_ha": "Home Assistant se connecte par Bluetooth ; cela peut prendre plus de deux minutes…"
+        "log_ha": "Home Assistant se connecte par Bluetooth…",
+        "step_retry": "Pas de connexion, tentative {value}…",
+        "step_connected": "Connecté ; envoi du Wi-Fi et du broker…",
+        "step_switch": "L'appareil bascule vers le Wi-Fi (max. {value} s)…",
+        "step_wait": "Attente que l'appareil se signale au broker (max. {value} s)…",
+        "log_psw_space": "Attention : il y a une espace avant ou après le mot de passe.",
+        "refused": "l'appareil ne se connecte pas au Wi-Fi ; vérifiez le réseau et le mot de passe",
+        "step_done": "Terminé : l'appareil est connecté."
       },
       "chart": {
         "battery": "Batterie",
@@ -1635,6 +1640,12 @@
         "show_all": "Tous les appareils",
         "steering": "pilotage",
         "ble_pair": "Associer via BLE",
+        "link_local": "Local",
+        "link_cloud": "Cloud Zendure",
+        "link_ble": "Bluetooth",
+        "link_offline": "Hors ligne",
+        "link_controller": "Se régule lui-même",
+        "link_nogrid": "Pas de réseau",
         "correction": "Correction",
         "empty": "Aucun appareil Zendure dans la config.",
         "manual": "Manuel",
@@ -1771,7 +1782,6 @@
       },
       "weekdays": "dim,lun,mar,mer,jeu,ven,sam",
       "manage": {
-        "title": "Ajouter",
         "add": "Ajouter",
         "open": "Gérer",
         "consumer": "Consommateurs",
@@ -1779,6 +1789,7 @@
         "solar": "Panneaux solaires"
       },
       "error": {
+        "no_account": "saisissez d'abord le compte Zendure et le mot de passe, puis enregistrez",
         "device_exists": "Cet appareil est déjà ajouté",
         "sn_missing": "Saisissez le numéro de série",
         "switch_missing": "Choisissez l'interrupteur du ballon",
@@ -1881,6 +1892,12 @@
       },
       "log": {
         "seg_writes": "Écritures",
+        "connection": "Connexion",
+        "link_offline": "Hors ligne",
+        "link_local": "Local (broker)",
+        "link_zensdk": "Local (zenSDK)",
+        "link_cloud": "Cloud Zendure, pas encore appairé en local",
+        "link_ble": "Bluetooth",
         "seg_check": "Plan",
         "check": "Plan face à la réalité",
         "check_hint": "attendu à minuit / mesuré (écart)",

@@ -5,6 +5,7 @@ import logging
 import pytest
 
 from custom_components.zenmaster.log import EVENT, LINES, LOGGER, Counts, LogBuffer
+from custom_components.zenmaster.zendure.device import ConnectionType
 
 
 @pytest.fixture
@@ -84,6 +85,7 @@ async def test_the_download_holds_only_known_settings_without_secret_or_serial(m
 
     EVENT.info("Found Zendure device: %s (%s)", "SN123", "solarflow")
     (device := Device()).counts = Counts()
+    device.connection = ConnectionType.ZENSDK
     device.counts.add("zensdk")
     entry = SimpleNamespace(entry_id="entry", subentries={"a": SimpleNamespace(title="Accu", data={"sn": "SN123", "ip": "10.0.0.7", "blemac": "AA:BB"}), "c": SimpleNamespace(title="Boiler", data={})})
     # the Store still holds what an older version saved: it never reaches the download
@@ -93,4 +95,4 @@ async def test_the_download_holds_only_known_settings_without_secret_or_serial(m
     assert not [word for word in ("SN123", "AA:BB", "home-net", "secret", "broker-user", "me@example.com") if word in str(data)]
     assert data["settings"]["zendure"] | {"kind": 0, "fleet": 0, "family": 0, "subentry_id": 0} == {"id": "zendure", "mqtt_host": "10.0.0.5", "mqtt_user": diagnostics.REDACTED, "mqtt_psw": True, "account": diagnostics.REDACTED, "kind": 0, "fleet": 0, "family": 0, "subentry_id": 0}
     assert (data["settings"][diagnostics.REDACTED]["ip"], data["settings"]["consumers"]) == ("10.0.0.7", [{"name": "Boiler", "id": "c", "max_power_kw": 2.0}])
-    assert (data["counts"], data["log"][-1]["msg"]) == ([{"name": "Accu", "error": "", "zensdk": 1}], f"Found Zendure device: {diagnostics.REDACTED} (solarflow)")
+    assert (data["counts"], data["log"][-1]["msg"]) == ([{"name": "Accu", "connection": "zensdk", "error": "", "zensdk": 1}], f"Found Zendure device: {diagnostics.REDACTED} (solarflow)")

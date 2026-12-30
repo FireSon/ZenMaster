@@ -9,6 +9,8 @@ import { t } from '../service/i18n.js';
 const LINES = 2000;  // as many as the integration keeps
 type View = 'events' | 'writes' | 'check' | 'log';
 const VIEWS: [View, string, string][] = [['events', 'ui.log.events', 'Gebeurtenissen'], ['writes', 'ui.log.seg_writes', 'Schrijfacties'], ['check', 'ui.log.seg_check', 'Plan'], ['log', 'ui.log.lines', 'Log']];
+// how a device is connected, in words
+const LINKS: Record<string, string> = { offline: 'Offline', local: 'Lokaal (broker)', zensdk: 'Lokaal (zenSDK)', cloud: 'Zendure-cloud, nog niet lokaal gekoppeld', ble: 'Bluetooth' };
 
 // "Diagnostics": events, writes per device, plan against reality and the log, one at a time behind a segment control; fetched while the tab is open.
 export class ZmLog extends LitElement {
@@ -38,6 +40,7 @@ export class ZmLog extends LitElement {
       th, td { text-align: right; padding: 4px 8px; }
       th { color: var(--zm-text-dim); font-weight: 500; }
       th:first-child, td:first-child, th:last-child, td:last-child { text-align: left; }
+      th.link, td.link { text-align: left; }
       .diff { color: var(--zm-text-dim); }
       .hint { font-family: var(--zm-font-body); font-size: var(--zm-fs-m); color: var(--zm-text-dim); }
       .empty { padding: 48px; text-align: center; color: var(--zm-text-faint); font-family: var(--zm-font-body); }
@@ -87,8 +90,8 @@ export class ZmLog extends LitElement {
       case 'events': return [t('ui.log.events', 'Gebeurtenissen'), this._card(this._lines.filter((l) => l.name === 'event'))];
       case 'writes': return [t('ui.log.writes', 'Schrijfacties, laatste 24 uur'), html`
         ${this._devices.length ? html`<div class="card"><table>
-          <tr><th>${t('ui.log.device', 'Apparaat')}</th><th>zenSDK</th><th>${t('ui.log.rejected', 'Afgewezen')}</th><th>${t('ui.log.failed', 'Mislukt')}</th><th>MQTT</th><th>Bluetooth</th><th>${t('ui.log.error', 'Laatste fout')}</th></tr>
-          ${this._devices.map((d) => html`<tr><td>${d.name}</td><td>${d.zensdk ?? 0}</td><td>${d.rejected ?? 0}</td><td>${d.failed ?? 0}</td><td>${d.mqtt ?? 0}</td><td>${d.ble ?? 0}</td><td>${d.error}</td></tr>`)}
+          <tr><th>${t('ui.log.device', 'Apparaat')}</th><th class="link">${t('ui.log.connection', 'Verbinding')}</th><th>zenSDK</th><th>${t('ui.log.rejected', 'Afgewezen')}</th><th>${t('ui.log.failed', 'Mislukt')}</th><th>MQTT</th><th>Bluetooth</th><th>${t('ui.log.error', 'Laatste fout')}</th></tr>
+          ${this._devices.map((d) => html`<tr><td>${d.name}</td><td class="link">${t(`ui.log.link_${d.connection}`, LINKS[d.connection])}</td><td>${d.zensdk ?? 0}</td><td>${d.rejected ?? 0}</td><td>${d.failed ?? 0}</td><td>${d.mqtt ?? 0}</td><td>${d.ble ?? 0}</td><td>${d.error}</td></tr>`)}
         </table></div>` : html`<div class="card empty">${t('ui.log.no_devices', 'Geen apparaten.')}</div>`}`];
       case 'check': {
         const planned = this.days.filter((d) => d.plan).reverse();

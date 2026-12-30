@@ -128,14 +128,15 @@ def local(driver: ZendureDriver) -> None:
     driver.ota = {}  # serial -> the pending firmware update, the list the device fetches from the API
     driver.ota_watch = {}  # serial -> the timer that ends a pending update without progress messages
     driver.ota_wait = {}  # serial -> the future the install waits on until its update ends
-    driver.firmware_checked = 0.0  # hidden: when the firmware list was last fetched, kept over a restart
+    driver.firmware_checked = 0.0  # when the firmware list was last fetched, kept over a restart
     driver.firmware_catalog = {}  # hidden: the fetched firmware list, shown after a restart without a login
     # the account settings at the end of the driver's own list; the class list stays as it is
     driver.CONFIG = [
         *driver.CONFIG,
         ConfigField("account", {"text": {}}, cast=str, required=False, section_key="account"),
         ConfigField("account_psw", {"text": {"type": "password"}}, cast=str, required=False, section_key="account"),
-        ConfigField("firmware_checked", {"number": {}}, cast=float, required=False, hidden=True),
+        ConfigField("firmware_checked", {"datetime": {}}, cast=float, required=False, readonly=True, section_key="account"),
+        ConfigField("firmware_check", {"button": {"label": "Firmware controleren", "command": "firmware_check"}}, cast=None, required=False, readonly=True, section_key="account"),
         ConfigField("firmware_catalog", {"text": {}}, cast=dict, required=False, hidden=True),
     ]
     driver.on_connect, driver.on_unload, driver.on_message, driver.on_register = connect, unload, device_message, register_reply
@@ -200,9 +201,9 @@ def device_message(driver: ZendureDriver, d: Any, client: Any, prodkey: str, dev
                 _firmware_show(driver, d)
 
         case "firmware/download/progress" | "firmware/upgrade/progress":
-            # complete 1 ends the update well, complete 2 or a refusal as failed; anything else is progress
-            failed = payload.get("complete") == 2 or not payload.get("success", True)
-            if failed or payload.get("complete"):
+            # complete 1 ends the update well, complete 2 or a reason as failed; anything else is progress: success stays False until it is done
+            failed = payload.get("complete") == 2 or bool(payload.get("errorReason"))
+            if failed or payload.get("complete") == 1:
                 _LOGGER.info("Zendure firmware %s on %s: %s", topic, d.name, {k: payload.get(k) for k in ("module", "success", "complete", "errorReason")})
                 _firmware_end(driver, d, (payload.get("errorReason") or topic) if failed else None)
             else:
@@ -220,14 +221,20 @@ async def _firmware_check(driver: ZendureDriver) -> None:
     # due: an account, and the last check more than CHECK_DAYS ago or never; a failed check keeps the time
     if driver.account and driver.account_psw and time.time() - driver.firmware_checked > CHECK_DAYS * 86400:
         try:
-            await driver.catalog.refresh()
+            return await firmware_refresh(driver)
         except Exception as err:
             _LOGGER.warning("Zendure firmware catalog: %s", err)
-        else:
-            driver.firmware_checked, driver.firmware_catalog = time.time(), driver.catalog.entries
-            if driver.on_save is not None:
-                await driver.on_save(driver)
     # every device the list names shows its update
+    for d in driver.devices.values():
+        _firmware_show(driver, d)
+
+
+async def firmware_refresh(driver: ZendureDriver) -> None:
+    # the list fetched now and stored with its time; every device it names shows its update
+    await driver.catalog.refresh()
+    driver.firmware_checked, driver.firmware_catalog = time.time(), driver.catalog.entries
+    if driver.on_save is not None:
+        await driver.on_save(driver)
     for d in driver.devices.values():
         _firmware_show(driver, d)
 

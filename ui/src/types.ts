@@ -2,7 +2,7 @@ export type TabId = 'dashboard' | 'devices' | 'solar' | 'cijfers' | 'settings' |
 // a log line of the integration: its number, time in seconds, level, the part that logged it and the text
 export interface LogLine { n: number; t: number; level: string; name: string; msg: string }
 // what a device was sent in the last 24 hours, per route, and the last thing that went wrong
-export interface DeviceCounts { name: string; error: string; zensdk?: number; rejected?: number; failed?: number; mqtt?: number; ble?: number }
+export interface DeviceCounts { name: string; connection: string; error: string; zensdk?: number; rejected?: number; failed?: number; mqtt?: number; ble?: number }
 export type Theme = 'light' | 'dark';
 
 // One SolverData series from /api/get_plan.

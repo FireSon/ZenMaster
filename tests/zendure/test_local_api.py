@@ -1,5 +1,6 @@
 """Local control: the register reply with the API address, and the API ZenMaster answers for its own devices."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -78,7 +79,7 @@ def test_driver_with_the_extras_is_the_zendure_driver_for_the_panel() -> None:
     config, schema = {}, {}
     Config().serialize_poly(driver, config, schema)
     assert config["zendure"]["kind"] == "ZendureDriver"
-    assert [f["id"] for f in schema["zendure"]][-4:] == ["account", "account_psw", "firmware_checked", "firmware_catalog"]
+    assert [f["id"] for f in schema["zendure"]][-5:] == ["account", "account_psw", "firmware_checked", "firmware_check", "firmware_catalog"]
 
     # a plain driver does not show the account, and the class list is left alone
     hass = fake_hass()
@@ -86,7 +87,7 @@ def test_driver_with_the_extras_is_the_zendure_driver_for_the_panel() -> None:
     config, schema = {}, {}
     Config().serialize_poly(plain, config, schema)
     assert not {"account", "account_psw"} & {f["id"] for f in schema["zendure"]}
-    assert ZendureDriver.CONFIG is plain.CONFIG and len(driver.CONFIG) == len(ZendureDriver.CONFIG) + 4
+    assert ZendureDriver.CONFIG is plain.CONFIG and len(driver.CONFIG) == len(ZendureDriver.CONFIG) + 5
 
 
 def test_account_is_saved_from_the_panel_and_loaded_at_setup() -> None:
@@ -224,7 +225,7 @@ async def test_energy_report_time_sync_and_firmware_report() -> None:
 
 
 async def test_broker_time_sync_switches_the_log_upload_off() -> None:
-    device = SimpleNamespace(ip="127.0.0.1", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None)
+    device = SimpleNamespace(ip="127.0.0.1", device_key="Cd3wbW9V", prodkey="65174u", connection=0, mqtt=None, _on_broker=asyncio.Event())
     driver = broker_driver({"HED4NENBN470562": device})
     local(driver)
     broker, port = await start(driver)

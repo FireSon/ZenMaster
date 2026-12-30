@@ -6,6 +6,18 @@ import { byKind } from '../service/drivers.js';
 import { t } from '../service/i18n.js';
 import { api } from '../service/api.js';
 
+// the steps Home Assistant reports while it pairs a device; value is the attempt or the longest wait in seconds
+const STEPS: Record<string, string> = {
+  retry: 'Geen verbinding, poging {value}…',
+  connected: 'Verbonden; wifi en broker versturen…',
+  switch: 'Het apparaat schakelt over naar wifi (max. {value} s)…',
+  wait: 'Wachten tot het apparaat zich op de broker meldt (max. {value} s)…',
+};
+
+// the text of an error; a connection to Home Assistant that is lost holds it one level deeper
+const reason = (e: any): string => e?.message ?? e?.error?.message ?? String(e);
+const CONNECTION_LOST = 3;  // its code in home-assistant-js-websocket
+
 // BLE onboarding: provisions a Zendure (WiFi + MQTT broker) over Web Bluetooth or over Home Assistant's own Bluetooth, then registers it.
 // The broker is ZenMaster's own (or the configured one); the network name and password are typed here and not stored in HA.
 export class ZmBleOnboard extends LitElement {
@@ -16,6 +28,7 @@ export class ZmBleOnboard extends LitElement {
   @state() private _log: string[] = [];
   @state() private _busy = false;
   @state() private _done = false;
+  @state() private _seconds: number | null = null;  // how long the running step takes, null when none runs
   @state() private _route: 'web' | 'ha' = ZendureBle.available() ? 'web' : 'ha';  // whose Bluetooth talks to the device
 
   private _ble = new ZendureBle();
@@ -28,6 +41,8 @@ export class ZmBleOnboard extends LitElement {
   // the browser remembers the network name and its password
   @state() private _ssid = (() => { try { return localStorage.getItem('zm-ble-ssid') ?? ''; } catch { return ''; } })();
   @state() private _pwd = (() => { try { return localStorage.getItem('zm-ble-psw') ?? ''; } catch { return ''; } })();
+
+  @state() private _show = false;  // the password readable
 
   static styles = [
     tokens,
@@ -45,7 +60,12 @@ export class ZmBleOnboard extends LitElement {
       .tabs button[aria-selected='true'] { background: var(--zm-primary); color: #fff; }
       .tabs button:disabled { opacity: 0.45; cursor: default; }
       .hint { font-family: var(--zm-font-body); font-size: var(--zm-fs-m); color: var(--zm-text-dim); margin: 4px 0 12px; word-break: break-all; }
-      input.zin { width: 100%; background: var(--zm-card); color: var(--zm-text); border: 1px solid var(--zm-border); border-radius: 7px; font-family: var(--zm-font-body); font-weight: 700; font-size: var(--zm-fs-m); padding: 4px 9px; text-align: right; box-sizing: border-box; }
+      input.zin { width: 100%; background: var(--zm-card); color: var(--zm-text); border: 1px solid var(--zm-border); border-radius: 7px; font-family: var(--zm-font-body); font-weight: 700; font-size: var(--zm-fs-m); padding: 4px 9px; box-sizing: border-box; }
+      .psw { position: relative; }
+      .psw input { padding-right: 38px; }
+      .psw input.masked { -webkit-text-security: disc; }
+      .psw button { position: absolute; right: 0; top: 0; bottom: 0; width: 36px; border: none; background: none; color: var(--zm-text-dim); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+      .psw button[aria-pressed='true'] { color: var(--zm-primary); }
       .btn { width: 100%; border: none; border-radius: 11px; background: var(--zm-primary); color: #fff; font-family: var(--zm-font-display); font-weight: 600; font-size: var(--zm-fs-m); padding: 11px; cursor: pointer; box-shadow: 0 2px 8px var(--zm-primary-soft); }
       .btn:disabled { opacity: 0.5; cursor: default; }
       .log { margin-top: 12px; max-height: 220px; overflow: auto; background: var(--zm-card-2); border-radius: 10px; padding: 8px 10px; font-family: ui-monospace, monospace; font-size: var(--zm-fs-s); color: var(--zm-text-dim); white-space: pre-wrap; word-break: break-all; }
@@ -61,20 +81,27 @@ export class ZmBleOnboard extends LitElement {
 
   private async _start() {
     this._busy = true; this._log = []; this._done = false;
+    // the keyboard of a phone leaves a space behind a word, which is not seen in the field and names another network
+    this._ssid = this._ssid.trim();
     const iotUrl = this._iotUrl, ssid = this._ssid, pwd = this._pwd;
+    if (pwd !== pwd.trim()) this._say(t('ui.ble.log_psw_space', 'Let op: er staat een spatie voor of achter het wachtwoord.'));
     try { localStorage.setItem('zm-ble-ssid', ssid); localStorage.setItem('zm-ble-psw', pwd); } catch { /* private window */ }
     if (this._route === 'ha') return this._startHa(ssid, pwd);
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     const token = Array.from({ length: 16 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    let deviceId = '', deviceSn = '', paired = '';
+    let paired = '';
+    // the device answers the network with a result: anything but 0 is that it did not get onto it, which ends the waiting
+    let refuse: (e: Error) => void = () => {};
+    const refused = new Promise<never>((_, reject) => (refuse = reject));
+    refused.catch(() => undefined);
     // what goes to the device, with the Wi-Fi password and the token masked, so the log can be shown or shared
     this._ble.onSend = (m) => this._say('→ ' + JSON.stringify(m, (k, v) => (k === 'password' || k === 'token' ? '***' : v)));
     this._ble.onMessage = (m) => {
-      if (m && (m.deviceId || m.deviceSn)) { deviceId = m.deviceId ?? deviceId; deviceSn = m.deviceSn ?? deviceSn; }
       // the own broker lets this device in from its new address for 10 minutes
-      if (deviceId && deviceId !== paired) { paired = deviceId; void api.command('zendure_pair', { device_id: deviceId }).catch(() => undefined); }
+      if (m?.deviceId && m.deviceId !== paired) { paired = m.deviceId; void api.command('zendure_pair', { device_id: paired }).catch(() => undefined); }
       if (m?.method === 'BLESPP') void this._ble.write({ method: 'BLESPP_OK' });
+      if (m?.method === 'Token' && m.result) refuse(new Error(t('ui.ble.refused', 'het apparaat komt niet op de wifi; controleer het netwerk en het wachtwoord')));
       this._say('← ' + (typeof m === 'string' ? m : JSON.stringify(m)));
     };
     try {
@@ -87,44 +114,61 @@ export class ZmBleOnboard extends LitElement {
       await sleep(2000);
       await this._ble.write({ AM: 3, homeId: 64847, iotUrl, messageId: 1002, method: 'token', password: pwd, ssid, timeZone: 'GMT+08:00', token });
       await sleep(2000);
-      if (!this._ble.connected) { this._say(t('ui.ble.log_reconnect_station', 'Herverbinden voor station…')); await this._ble.reconnect(); }
-      this._say(t('ui.ble.log_station', 'Station-command versturen…'));
-      await this._ble.write({ messageId: 1003, method: 'station' });
-      this._say(t('ui.ble.log_provisioned', 'Provisioning verstuurd; 25 s wachten terwijl het apparaat omschakelt…'));
-      await sleep(25000);
-      const deadline = Date.now() + 90000;
-      while (!deviceId && Date.now() < deadline) {
-        try {
-          if (!this._ble.connected) { this._say(t('ui.ble.log_reconnect', 'Herverbinden…')); await this._ble.reconnect(); }
-          await this._ble.write({ messageId: '1', method: 'getInfo', timestamp: Date.now() });
-        } catch (e: any) {
-          this._say(t('ui.ble.log_wait', 'Wacht op herverbinding… ({error})', { error: e?.message ?? e }));
-        }
-        await new Promise((r) => setTimeout(r, 1500));
+      // station switches it over; a device that is already gone from Bluetooth may be on its way to the network
+      try {
+        if (!this._ble.connected) { this._say(t('ui.ble.log_reconnect_station', 'Herverbinden voor station…')); await this._ble.reconnect(); }
+        this._say(t('ui.ble.log_station', 'Station-command versturen…'));
+        await this._ble.write({ messageId: 1003, method: 'station' });
+      } catch (e: any) {
+        this._say(t('ui.ble.log_gone', 'Bluetooth is weg, het apparaat schakelt mogelijk al om ({error})', { error: reason(e) }));
       }
-      if (!deviceId) throw new Error(t('ui.ble.no_info', 'geen device-info ontvangen'));
-      this._say(t('ui.ble.log_device', 'Apparaat: {id}', { id: deviceId + (deviceSn ? ' / ' + deviceSn : '') }));
-      this._say(t('ui.ble.log_done', 'Klaar: het apparaat verschijnt zodra het zich op de broker meldt.'));  // the driver builds it from its first broker report
+      this._say(t('ui.ble.log_provisioned', 'Provisioning verstuurd; 25 s wachten terwijl het apparaat omschakelt…'));
+      await Promise.race([sleep(25000), refused]);
+      // done once Home Assistant sees the device on the broker or the network
+      this._say(t('ui.ble.step_wait', STEPS.wait, { value: 90 }));
+      await Promise.race([this._arrived(), refused]);
+      this._say(t('ui.ble.step_done', 'Klaar: het apparaat is verbonden.'));
       this._done = true;
     } catch (e: any) {
-      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: e?.message ?? String(e) }));
+      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: reason(e) }));
     } finally {
       this._ble.disconnect();
       this._busy = false;
     }
   }
 
-  // Home Assistant's Bluetooth does the same sequence in one call: it answers once the device named its id, or with why it did not
+  // answers once Home Assistant sees the device; a connection to Home Assistant lost meanwhile, as when the phone sleeps, is asked again
+  private async _arrived() {
+    const deadline = Date.now() + 90000;
+    for (;;) {
+      try {
+        await api.command('zendure_arrived', { sn: this.sn });
+        return;
+      } catch (e: any) {
+        if (e?.error?.code !== CONNECTION_LOST || Date.now() > deadline) throw e;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  }
+
+  // Home Assistant's Bluetooth does the same sequence in one call: it tells each step, and answers once the device is on the broker or with why it is not
   private async _startHa(ssid: string, pwd: string) {
+    this._seconds = 0;
+    const timer = setInterval(() => (this._seconds! += 1), 1000);
     try {
       this._say(t('ui.ble.log_broker', 'Broker: {url}', { url: this._iotUrl || t('ui.ble.empty', '(leeg)') }));
-      this._say(t('ui.ble.log_ha', 'Home Assistant verbindt via Bluetooth; dit kan ruim twee minuten duren…'));
-      await api.command('zendure_provision', { sn: this.sn, ssid, password: pwd });
-      this._say(t('ui.ble.log_done', 'Klaar: het apparaat verschijnt zodra het zich op de broker meldt.'));
+      this._say(t('ui.ble.log_ha', 'Home Assistant verbindt via Bluetooth…'));
+      await api.provision({ sn: this.sn, ssid, password: pwd }, ({ step, value }) => {
+        this._say(t(`ui.ble.step_${step}`, STEPS[step], { value }));
+        this._seconds = 0;
+      });
+      this._say(t('ui.ble.step_done', 'Klaar: het apparaat is verbonden.'));
       this._done = true;
     } catch (e: any) {
-      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: e?.message ?? String(e) }));
+      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: reason(e) }));
     } finally {
+      clearInterval(timer);
+      this._seconds = null;
       this._busy = false;
     }
   }
@@ -148,14 +192,18 @@ export class ZmBleOnboard extends LitElement {
           <div class="hint">${t('ui.ble.broker', 'Broker')}: ${this._iotUrl || t('ui.ble.no_url', '(onbekend)')}${this.bleName ? ' · ' + this.bleName : ''}</div>
           <div class="row">
             <label>${t('ui.ble.wifi_ssid', 'Wifi-netwerk')}</label>
-            <input class="zin" type="text" .value=${this._ssid} @input=${(e: Event) => (this._ssid = (e.target as HTMLInputElement).value)} />
+            <input class="zin" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" .value=${this._ssid} @input=${(e: Event) => (this._ssid = (e.target as HTMLInputElement).value)} />
           </div>
           <div class="row">
             <label>${t('ui.ble.wifi_psw', 'Wifi-wachtwoord')}</label>
-            <input class="zin" type="password" autocomplete="new-password" .value=${this._pwd} @input=${(e: Event) => (this._pwd = (e.target as HTMLInputElement).value)} />
+            <!-- a text field masked by its style: in a password field the browser can fill in a password of its own -->
+            <div class="psw">
+              <input class="zin ${this._show ? '' : 'masked'}" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" .value=${this._pwd} @input=${(e: Event) => (this._pwd = (e.target as HTMLInputElement).value)} />
+              <button type="button" aria-pressed=${this._show} title=${t('ui.ble.show_psw', 'Wachtwoord tonen')} aria-label=${t('ui.ble.show_psw', 'Wachtwoord tonen')} @click=${() => (this._show = !this._show)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+            </div>
           </div>
           <button class="btn" ?disabled=${this._busy || !this._ssid || !this._iotUrl} @click=${this._done ? this._close : this._start}>${this._busy ? t('ui.ble.busy', 'Bezig…') : this._done ? t('ui.common.close', 'Sluiten') : t('ui.ble.connect', 'Verbinden')}</button>
-          ${this._log.length ? html`<div class="log">${this._log.join('\n')}</div>` : nothing}
+          ${this._log.length ? html`<div class="log">${this._log.join('\n')}${this._seconds === null ? nothing : ` ${this._seconds} s`}</div>` : nothing}
         </div>
       </div>
     `;

@@ -100,9 +100,7 @@ export class ZmApp extends LitElement {
   // a dynamic price provider turns the solver on; without one the planning is hidden and the fleet, the solar groups and the settings stay
   private get _solver(): boolean { return (this._config?.price?.provider ?? 'none') !== 'none'; }
   private _tabIds(): TabId[] {
-    const tabs: TabId[] = this._solver ? ['dashboard', 'devices', 'solar', 'cijfers', 'settings'] : ['devices', 'solar', 'settings'];
-    // the diagnostics tab is a setting on the ZenMaster card
-    return this._config?.distribution?.diagnostics ? [...tabs, 'diagnostics'] : tabs;
+    return this._solver ? ['dashboard', 'devices', 'solar', 'cijfers', 'settings', 'diagnostics'] : ['devices', 'solar', 'settings', 'diagnostics'];
   }
 
   private _window(tab: TabId): [number, number] {

@@ -57,8 +57,10 @@ PHASE_MIN_EVENTS, PHASE_SURE_EVENTS = 5, 10  # clean events needed for a verdict
 PHASE_SURE, PHASE_OTHER = 0.9, 0.3  # the ratio a device must show on its own phase, and the most the other two may show
 PHASE_MARGIN_W = 230  # 1 A at 230 V: a phase at its limit is landed this far under it
 REPLAY_HOURS = 24  # the window the export button pulls from the recorder
-METER_AGES = np.arange(20) / 10  # s the meter value can be old when it arrives; it ran up to 1.45 s (27-12-2026)
-METER_AGE_START_S = 0.6  # s the meter value is taken to be old until it is measured: the middle of what it runs through
+METER_AGES = np.arange(26) / 10  # s the meter value can be old when it arrives, against the calculated power that runs 1 s ahead; it ran up to 2.45 s (27-12-2026)
+METER_AGE_AHEAD_S = 1.0  # s of that which is the calculated power running ahead (LINE_AHEAD_S), not the meter
+METER_AGE_START_S = 1.6  # s the meter value is taken to be old until it is measured: the middle of what it runs through
+METER_AGE_MARGIN_S = 0.3  # s under the measured age that is steered on: 0.5 s too old makes the setpoints hunt, too young costs next to nothing (30-12-2026)
 METER_AGE_MOVE_S = 15  # s after a new setpoint in which the age is measured: the device moves and the meter follows
 METER_AGE_KEEP = 0.99  # share of the counted jumps kept per measured meter value
 METER_AGE_RECENT = 0.9  # the same share for the last values only: they show the meter falling back
@@ -111,8 +113,7 @@ class Distribution(EntityDevice):
         ConfigField("p1_source", {"select": {"options": [{"value": "auto", "label": "auto"}, {"value": "total", "label": "total"}, {"value": "pair", "label": "consumed + produced"}]}}, cast=str, required=False),
         ConfigField("p1_total", {"entity": {"domain": "sensor", "device_class": "power"}}, cast=str, required=False, visible_when={"p1_source": "total"}),
         *(ConfigField(k, {"entity": {"domain": "sensor", "device_class": "power"}}, cast=str, required=False, visible_when={"p1_source": "pair"}) for k in ("p1_consumed", "p1_produced")),
-        ConfigField("diagnostics", {"boolean": {}}, cast=bool, required=False),
-        ConfigField("log_level", {"select": {"options": [{"value": "default", "label": "default"}, {"value": "info", "label": "info"}, {"value": "debug", "label": "debug"}]}}, cast=str, required=False, visible_when={"diagnostics": True}),
+        ConfigField("log_level", {"select": {"options": [{"value": "default", "label": "default"}, {"value": "info", "label": "info"}, {"value": "debug", "label": "debug"}]}}, cast=str, required=False),
         *(ConfigField(k, {"entity": {}}, readonly=True) for k in ("mode", "manual_power", "setpoint_correction", "soc", "available_kwh", "capacity_kwh", "charge_power", "discharge_power", "charge_power_aggr", "discharge_power_aggr", "grid_import", "grid_export", "grid_l1", "grid_l2", "grid_l3", "optimize", "savings_today", "cost_today", "cost_expected")),
     ]
 
@@ -122,7 +123,6 @@ class Distribution(EntityDevice):
         self.p1_device: str = ""
         self.p1_source: str = "auto"  # auto derives the total from the meter, total and pair take the user's own entities
         self.p1_total = self.p1_consumed = self.p1_produced = ""
-        self.diagnostics: bool = False  # the diagnostics tab in the panel
         self.log_level: str = "default"  # default leaves the level to Home Assistant
         self.ignored = 0.0  # W the short-load consumers draw now, set by the coordinator on every P1 tick
         self.on_save: Callable | None = None  # set by the coordinator: persists the store
@@ -390,7 +390,7 @@ class Distribution(EntityDevice):
             best = int(np.clip(np.argmin(self.meter_jumps), 1, len(METER_AGES) - 2))
             left, mid, right = self.meter_jumps[best - 1:best + 2]
             fine = METER_AGES[best] + 0.05 * (left - right) / (left - 2 * mid + right) if left - 2 * mid + right > 0 else self.meter_age
-            EVENT.info("The meter value is %.2f s old on arrival, measured on %d values", fine, self.meter_age_count)
+            EVENT.info("The meter value is %.2f s old on arrival, measured on %d values", fine - METER_AGE_AHEAD_S, self.meter_age_count)
             self.meter_age_date, self.meter_age_count = now + METER_AGE_LOG_S, 0
         power_actual = self.update_telemetry(p1)
 
@@ -433,7 +433,7 @@ class Distribution(EntityDevice):
             if d.state <= DeviceState.EXTERNAL:
                 continue  # not ours: it sits in the meter reading like any other load
             # a passing device counts the DC solar that passes through as house baseline; the off-grid socket sits in the grid side only with smartMode 0, so only then it is added back with its sign (negative is a feed-in)
-            power = d.power_metered(self.meter_age)
+            power = d.power_metered(max(0.0, self.meter_age - METER_AGE_MARGIN_S))
             power_actual += power - (min(power, d.solar) if d.passing else 0) + (0 if d.smart_mode else d.grid_off_power)
             kwh += d.kwh * (d.soc - d.soc_min) / 100
             self.sp[d.power_phase or Phase.all] += d.power_setpoint  # Phase.all is 0, so a device without a known phase lands on the three-phase slot as well
@@ -572,6 +572,10 @@ class Distribution(EntityDevice):
         sign = -1 if charging else 1
         demand = abs(setpoint)
 
+        # what each device proves to manage, before any share is worked out: the others take the rest at once
+        for d in order:
+            d.update_limit(d.power_setpoint)
+
         # one pass: who runs this way, with the sums the shares need, and who stands; a device running the other way stops
         running: list[DistributionDevice] = []
         standing: list[DistributionDevice] = []
@@ -580,12 +584,12 @@ class Distribution(EntityDevice):
         rated = optimal = weight = 0
         for d in order:
             floors[d] = self.floor(d, charging)
+            p_max = abs(d.power_profile[charging].available_power(d))
+            weights[d] = abs(d.power_profile[charging].power) * ((100 - int(d.soc)) if charging else int(d.soc) ** SOC_BALANCE)
             if d.power_actual * sign > 0:
                 running.append(d)
-                p_max = abs(d.power_profile[charging].power)
                 rated += p_max
                 optimal += p_max // 4
-                weights[d] = p_max * ((100 - int(d.soc)) if charging else int(d.soc) ** SOC_BALANCE)
                 weight += weights[d]
             else:
                 standing.append(d)
@@ -594,24 +598,25 @@ class Distribution(EntityDevice):
 
         # what the running set cannot carry inside twice its optimal band has to come from standing devices; the set never gets more than its rating
         excess = max(0, demand - 2 * optimal) if demand > RANGE_MIN else 0
+        need, carried, total = demand, rated, weight  # what the start and the stop rule below hold a device against
         demand = min(rated, demand)
 
         # each running device its share, the fullest first when charging and the emptiest first when discharging; capped at its rating and at what the rest cannot carry
         for i, d in enumerate(sorted(running, key=lambda d: d.soc, reverse=charging)):
-            p_max = abs(d.power_profile[charging].power)
+            p_max = abs(d.power_profile[charging].available_power(d))
             share = int(demand * weights[d] / weight) if weight else 0
             weight -= weights[d]
             rated -= p_max
             share = min(share, demand, p_max)
             if rated < demand - share:
                 share = min(demand - rated, demand, p_max)
-            # the first one stops once its share has stayed under STOP_MULTI times its own minimum (once when it runs alone) for long enough, and it has run RUN_MIN_S since its start
+            # the first one stops once its share has stayed under STOP_MULTI times its own minimum (once when it runs alone) for long enough, it has run RUN_MIN_S since its start and the others, if any, carry the demand without it
             if i == 0:
                 if (delta := (STOP_MULTI if len(running) > 1 else 1) * floors[d] - share) > 0:
                     self.pwr_low += delta
                 else:
                     self.pwr_low = 0
-                if self.pwr_low > p_max * (STOP_CHARGE if charging else STOP_DISCHARGE) and self.p1_time - self.run_since.get(d, 0.0) >= RUN_MIN_S:
+                if self.pwr_low > p_max * (STOP_CHARGE if charging else STOP_DISCHARGE) and self.p1_time - self.run_since.get(d, 0.0) >= RUN_MIN_S and (len(running) == 1 or need <= rated):
                     share = 0
             d.power(sign * share, self.mode)
             # a change too small to send goes to the next device; the solar a device passes is no part of the demand
@@ -626,7 +631,12 @@ class Distribution(EntityDevice):
                 break
             if d.soc_limit == (1 if charging else 2):
                 continue
+            # no start when the others carry the demand and its share would be one the stop rule ends again
+            if total and need <= carried and need * weights[d] < STOP_MULTI * floors[d] * (total + weights[d]):
+                continue
             d.power(sign * floors[d], self.mode)
+            carried += abs(d.power_profile[charging].power)
+            total += weights[d]
             self.run_since[d] = self.p1_time
             excess -= 2 * (abs(d.power_profile[charging].power) // 4)
             self.pwr_low = 0

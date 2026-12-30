@@ -27,9 +27,12 @@ const LBL_PHONE = 124;  // px: the name column on a phone, the reading under the
 const LBL_COMPACT = 262;  // px: the name column on a phone on its side
 
 // ConnectionType from device.py: 0 offline, 1 local broker, 2 cloud, 3 zensdk (http), 4 ble
-const CONN_COLOR: Record<number, string> = { 0: '#e8645a', 1: '#4a90d9', 2: '#1fb89a', 3: '#3aa0c9', 4: '#4a90d9' };
-const CONTROLLER_COLOR = '#9b7bd4';  // regulates itself: online, not steered
-const NOGRID_COLOR = '#f2c94c';  // reachable, but no grid on its AC side
+// the dot of a device as [color, text key, text]; green is local, blue the cloud, orange the Bluetooth fallback
+const LINK: Record<number, [string, string, string]> = {
+  0: ['#e8645a', 'offline', 'Offline'], 1: ['#1fb89a', 'local', 'Lokaal'], 2: ['#4a90d9', 'cloud', 'Zendure-cloud'], 3: ['#1fb89a', 'local', 'Lokaal'], 4: ['#f47a20', 'ble', 'Bluetooth'],
+};
+const LINK_CONTROLLER: [string, string, string] = ['#9b7bd4', 'controller', 'Regelt zichzelf'];  // online, not steered
+const LINK_NOGRID: [string, string, string] = ['#f2c94c', 'nogrid', 'Geen net'];  // reachable, but no grid on its AC side
 const PHASE_ORDER = ['L1', 'L2', 'L3', 'L1-3', ''];  // the device rows by phase; an unknown phase last
 
 interface DevRow {
@@ -37,7 +40,7 @@ interface DevRow {
   net: number; wattColor: string; socPct: number; dim: boolean;
   kwhAvail: number | null; kwhCap: number;
   inAggr: number | null; outAggr: number | null; rte: number | null;
-  solar: number | null; temp: number | null; tempColor: string; dot: string; online: boolean; phase: string;
+  solar: number | null; temp: number | null; tempColor: string; dot: string; link: string; online: boolean; phase: string;
 }
 
 export class ZmOverview extends LitElement {
@@ -62,7 +65,7 @@ export class ZmOverview extends LitElement {
   @state() private _pendingMode: string | null = null;  // the option just picked, until the entity confirms it
   @state() private _activeOnly = localStorage.getItem('zm-active-only') === '1';  // the device rows: all, or only the ones that are not offline; kept per browser like the tab
   @state() private _manage = false;  // the add and edit dialog is open
-  @state() private _manageSel = '';  // the device its pencil opened the dialog on
+  @state() private _manageSel = '';  // the device or consumer its pencil opened the dialog on
   @state() private _narrow = NARROW.matches;
   @state() private _ctlOpen = false;  // on the phone the controls start folded to their header
   @state() private _day: string | null = null;  // the past day shown, null for the live plan
@@ -316,6 +319,7 @@ export class ZmOverview extends LitElement {
       const load = net !== 0 && rated > 0 ? Math.abs(net) / rated : 0;
       const temp = this._optNum(e.temp);
       const offline = [0, 3].includes(Number(e.state ?? 0));  // CREATED or OFFLINE
+      const [dot, key, text] = offline ? LINK[0] : Number(e.state) === 1 ? LINK_CONTROLLER : Number(e.state) === 2 ? LINK_NOGRID : LINK[Number(e.connection ?? 1)];
       return {
         id, name: e.name || id, model: e.family || e.model || '', eid: e.home_output ?? '', hasPack: kwhCap > 0,
         net, wattColor: net === 0 ? 'var(--zm-text-dim)' : load >= 0.97 ? '#e8645a' : load >= 0.85 ? '#f5a623' : '#13967d',
@@ -323,7 +327,7 @@ export class ZmOverview extends LitElement {
         kwhAvail: kwhCap > 0 ? kwhCap * socPct / 100 : null, kwhCap,
         inAggr: this._optNum(e.home_input_aggr), outAggr: this._optNum(e.home_output_aggr), rte: this._optNum(e.rte),
         solar: this._optNum(e.solar), temp, tempColor: temp != null && temp >= 58 ? '#e8645a' : temp != null && temp >= 50 ? '#f5a623' : 'var(--zm-text)',
-        dot: offline ? CONN_COLOR[0] : Number(e.state) === 1 ? CONTROLLER_COLOR : Number(e.state) === 2 ? NOGRID_COLOR : CONN_COLOR[Number(e.connection ?? 1)], online: !offline, phase: this._phase(e.power_phase),
+        dot, link: t(`ui.devices.link_${key}`, text), online: !offline, phase: this._phase(e.power_phase),
       };
     }).sort((a, b) => a.model.localeCompare(b.model, undefined, { numeric: true }));
   }
@@ -355,7 +359,7 @@ export class ZmOverview extends LitElement {
     window.dispatchEvent(new CustomEvent('location-changed'));
   };
 
-  // the name links to the HA device; adding and editing go through the manage dialog, a device's pencil opens it on that device
+  // the name links to the HA device; adding and editing go through the manage dialog, the pencil of a device or consumer opens it on that one
   private _haName(name: string, eid: string, id = '') {
     const href = this._haHref(eid);
     return html`
@@ -367,7 +371,7 @@ export class ZmOverview extends LitElement {
     return html`
       <div class="row ${d.dim ? 'dim' : ''}">
         <div class="lbl">
-          <div class="nm"><div class="n">${this._haName(d.name, d.eid, d.id)}</div><div class="m"><i style="background:${d.dot}"></i>${d.phase ? html`<span class="ph">${d.phase}</span>` : nothing}${d.model}</div></div>
+          <div class="nm"><div class="n">${this._haName(d.name, d.eid, d.id)}</div><div class="m" title=${d.link}><i style="background:${d.dot}"></i>${d.phase ? html`<span class="ph">${d.phase}</span>` : nothing}${d.model}</div></div>
           <div class="w" style="color:${d.wattColor}">${d.net > 0 ? '+' : ''}${d.net}<span class="u"> W</span></div>
           <div class="bat">${d.hasPack ? html`<i style="width:${d.socPct}%"></i><b>${Math.round(d.socPct)}%</b>` : nothing}</div>
           ${this.view === 'plan' ? html`<div class="dpop">${this._devTiles(d)}</div>` : nothing}
@@ -440,7 +444,7 @@ export class ZmOverview extends LitElement {
     return html`
       <div class="row">
         <div class="lbl">
-          <div class="nm"><div class="n">${this._haName(c.label, eid)}</div><div class="m">${(ph => ph ? html`<span class="ph">${ph}</span>` : nothing)(this._consPhase(c.id))}${c.sub}</div></div>
+          <div class="nm"><div class="n">${this._haName(c.label, eid, c.id)}</div><div class="m">${(ph => ph ? html`<span class="ph">${ph}</span>` : nothing)(this._consPhase(c.id))}${c.sub}</div></div>
           <div class="w" style="color:${c.iconColor}">${c.powerW}<span class="u"> W</span></div>
           <div class="st" style="color:${c.statusColor}">${c.statusLabel}</div>
           ${this.view === 'plan' ? html`<div class="dpop">${tiles.map((x: any) => this._dtile(x.k, x.v, x.u))}${c.actions.length ? this._acts(c) : nothing}</div>` : nothing}

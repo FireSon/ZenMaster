@@ -7,7 +7,7 @@ import { t } from '../service/i18n.js';
 import './zm-group.js';
 import './zm-ble-onboard.js';
 
-// "Toevoegen": left the consumers, devices and solar groups per tab, right the tiles of that tab, the form of a new one,
+// "Beheren": the consumers, devices and solar groups each have a tab over the full width; left the entries of the tab, right the tiles of that tab, the form of a new one,
 // or the editor of the picked one. On the phone one side at a time, with a way back.
 
 type Kind = 'consumer' | 'device' | 'solar';
@@ -34,7 +34,7 @@ export class ZmManage extends LitElement {
   @property({ attribute: false }) add: any[] = [];  // the tile catalog from get_schema
   @property({ attribute: false }) hass: any = null;
   @property() tab: Kind = 'consumer';
-  @property() sel = '';  // a device to open on, from its pencil in the overview
+  @property() sel = '';  // a device or consumer to open on, from its pencil in the overview
   @state() private _sel: string | null = null;  // the entry being edited (a device by its key or, just added, by its subentry)
   @state() private _tile: any = null;  // the tile being added
   @state() private _right = false;  // the phone shows the right side
@@ -43,7 +43,7 @@ export class ZmManage extends LitElement {
   @state() private _narrow = NARROW.matches;
   private _onNarrow = () => { this._narrow = NARROW.matches; };
 
-  connectedCallback() { super.connectedCallback(); NARROW.addEventListener('change', this._onNarrow); if (this.sel) this._open('device', this.sel); }
+  connectedCallback() { super.connectedCallback(); NARROW.addEventListener('change', this._onNarrow); if (this.sel) this._open(this.config?.[this.sel] ? 'device' : 'consumer', this.sel); }
   disconnectedCallback() { super.disconnectedCallback(); NARROW.removeEventListener('change', this._onNarrow); }
 
   static styles = [
@@ -52,14 +52,13 @@ export class ZmManage extends LitElement {
       .pop-bg { position: fixed; inset: 0; background: rgba(20,18,14,0.38); backdrop-filter: blur(2px); display: flex; align-items: flex-start; justify-content: center; z-index: 200; padding: 80px 20px 20px; overflow: auto; }
       .pop { width: min(1000px, 100%); background: var(--zm-card); border: 1px solid var(--zm-border); border-radius: 22px; box-shadow: 0 24px 60px rgba(0,0,0,0.28); overflow: hidden; }
       .poph { display: flex; align-items: center; gap: 10px; padding: 14px 18px; background: linear-gradient(160deg, var(--zm-ctl-a), var(--zm-ctl-b)); border-bottom: 1px solid var(--zm-ctl-border); }
-      .poph h3 { flex: 1 1 auto; min-width: 0; margin: 0; font-family: var(--zm-font-display); font-weight: 600; font-size: var(--zm-fs-l); color: var(--zm-text); }
       .x, .back { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--zm-ctl-border); background: var(--zm-card); color: var(--zm-text-dim); display: flex; align-items: center; justify-content: center; cursor: pointer; }
       .body { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 420px; }
       .narrow .body { grid-template-columns: minmax(0, 1fr); }
       .left { border-right: 1px solid var(--zm-border); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
       .right { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-      .tabs { display: flex; gap: 4px; background: var(--zm-card-2); border-radius: 12px; padding: 3px; }
-      .tabs button { flex: 1 1 0; border: none; border-radius: 9px; padding: 6px 4px; background: transparent; color: var(--zm-text-dim); font-family: var(--zm-font-body); font-size: var(--zm-fs-s); font-weight: 800; cursor: pointer; }
+      .tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; background: var(--zm-card-2); border-radius: 12px; padding: 3px; }
+      .tabs button { flex: 1 1 0; border: none; border-radius: 9px; padding: 8px 4px; background: transparent; color: var(--zm-text-dim); font-family: var(--zm-font-body); font-size: var(--zm-fs-m); font-weight: 800; cursor: pointer; }
       .tabs button[aria-selected='true'] { background: var(--zm-primary); color: #fff; }
       .item { display: flex; align-items: center; gap: 8px; border: 1px solid transparent; border-radius: 10px; padding: 8px 10px; background: transparent; color: var(--zm-text); font-family: var(--zm-font-body); font-size: var(--zm-fs-m); font-weight: 700; text-align: left; cursor: pointer; }
       .item:hover { background: var(--zm-card-2); }
@@ -83,7 +82,7 @@ export class ZmManage extends LitElement {
         .left { border-right: none; }
         .right { padding: 12px; }
         .x, .back { width: 40px; height: 40px; }
-        .tabs button { min-height: 40px; }
+        .tabs button { min-height: 40px; font-size: var(--zm-fs-s); }
         .item, .pill { min-height: 44px; }
       }
     `,
@@ -172,7 +171,6 @@ export class ZmManage extends LitElement {
   render() {
     const close = () => this.dispatchEvent(new CustomEvent('close'));
     const left = html`<div class="left">
-      <div class="tabs">${TABS.map(([k, label]) => html`<button aria-selected=${this.tab === k} @click=${() => this._open(k, null)}>${t(`ui.manage.${k}`, label)}</button>`)}</div>
       ${this._list(this.tab).map(([k, n, s]) => html`<button class="item" aria-selected=${this._sel === k || this._sel === s} @click=${() => this._open(this.tab, k)}>${n}</button>`)}
       <button class="item plus" @click=${() => { this._open(this.tab, null); this._right = true; }}>+ ${t('ui.manage.add', 'Toevoegen')}</button>
     </div>`;
@@ -182,7 +180,7 @@ export class ZmManage extends LitElement {
         <div class="pop ${this._narrow ? 'narrow' : ''}" role="dialog" @click=${(e: Event) => e.stopPropagation()}>
           <div class="poph">
             ${this._narrow && this._right ? html`<button class="back" title=${t('ui.common.back', 'Terug')} @click=${() => (this._right = false)}>‹</button>` : nothing}
-            <h3>${t('ui.manage.title', 'Toevoegen')}</h3>
+            <div class="tabs">${TABS.map(([k, label]) => html`<button aria-selected=${this.tab === k} @click=${() => this._open(k, null)}>${t(`ui.manage.${k}`, label)}</button>`)}</div>
             <button class="x" title=${t('ui.common.close', 'Sluiten')} @click=${close}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
           </div>
           <div class="body">

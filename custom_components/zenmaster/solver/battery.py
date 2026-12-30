@@ -73,7 +73,7 @@ class BatteryUnit:
         lp.row_quarter({self.dc_in: 1.0, self.dc_out: 1.0}, hi=lambda t: self.solar[t], label=("own_solar", key, 4.0, "EUR/kWh"))
         lp.row_quarter({self.discharge: 1.0, self.dc_out: 1.0}, hi=lambda t: self.out_max, label=("inverter", key, 4.0, "EUR/kWh"))
 
-    def prerun(self, h: int, meters: dict[str, np.ndarray], wear_mean: float, terminal: float, at: int = 1, share: float = 0.0, basis: float | None = None) -> None:
+    def prerun(self, h: int, meters: dict[str, np.ndarray], wear_mean: float, terminal: float, basis: float | None = None) -> None:
         x = self.device
         self.cap = x.kwh * (x.soc_max - x.soc_min) / 100 if x.state > DeviceState.OFFLINE and x.allow_control else 0.0
         if self.gain != (gain := 0.25 / self.cap if self.cap else 0.0):
@@ -102,8 +102,6 @@ class BatteryUnit:
         start = max(0.0, x.kwh * (x.soc - x.soc_min) / 100 / self.cap)  # a reading under soc_min never forces a charge
         self.soc.lower[0] = self.soc.upper[0] = start
         self.soc.upper[1:h] = max(1.0, start)
-        # the floor at the low: never more than the pack can take in until then
-        self.soc.lower[at] = min(share, start + at * self.gain * self.ac_in * self.in_max)
         # the tail when the upper limit lies above its level: there the SoC rises on the slow part, which takes the learned kWh at the learned kW
         tail = x.tail if x.tail and x.tail.level < x.soc_max else None
         self.level = (tail.level - x.soc_min) / (x.soc_max - x.soc_min) if tail else max(1.0, start)
@@ -302,10 +300,9 @@ class DistributionEntry(SolverEntry):
         terminal = float(np.mean(lp.price_sell.data[12 + h : 12 + h + 16]))
         # the planned power of the consumer on each battery's off-grid socket, read when the LP is solved, after every consumer placed itself
         series = {sd.id: sd.data for sd in lp._data}
-        at, share = self._floor(lp, h)
         for u in self._units:
             u.load = series.get(f"{u.device.off_grid_consumer}_power", u.load)
-            u.prerun(h, meters, wear_mean, terminal, at, share, self.basis if self.stock > 0 else None)  # a kassa that holds nothing has no price yet
+            u.prerun(h, meters, wear_mean, terminal, self.basis if self.stock > 0 else None)  # a kassa that holds nothing has no price yet
 
     def _floor(self, lp: LpSolver, h: int) -> tuple[int, float]:
         # the quarter after the lowest price in the plan and the share of each pack to hold there
