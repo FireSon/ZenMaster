@@ -1661,3 +1661,42 @@ def test_bypassed_solar_counts_apart_only_past_a_full_or_missing_pack(mode: Dist
         assert d.mqtt.published[0][1]["properties"] == {"acMode": 2, "outputLimit": asked, "inputLimit": 0}
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_a_device_that_stays_behind_is_asked_what_it_manages(sign: int, monkeypatch) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(zendure_module.time, "time", lambda: now[0])
+
+    async def scenario() -> None:
+        d = make_device()
+
+        def follow(manages: int, seconds: int, asked: int = 2400) -> int:
+            # it delivers what is asked up to what it manages, a clamp every second as the regulation does
+            for _ in range(seconds):
+                now[0] += 1
+                d.power_actual = sign * min(manages, abs(d.power_setpoint))
+                d.setpoint.update_value(d.clamp(sign * asked))
+            return abs(d.clamp(sign * asked))
+
+        # nearly full or too warm: the full power for 25 s, then what it delivers plus the step, down with it as well
+        assert follow(2400, 5) == 2400
+        assert follow(1000, 20) == 2400
+        assert follow(1000, 10) == 1000 + d.POWER_SET
+        assert follow(600, 3) == 600 + d.POWER_SET
+        # it manages more again: the limit rises a step at a time to the full power
+        assert 600 + d.POWER_SET < follow(2400, 10) < 2400
+        assert follow(2400, 60) == 2400
+        # asked for less than it delivers: the full power counts again at once
+        follow(1000, 30)
+        assert d.limited
+        follow(1000, 2, 500)
+        assert not d.limited
+        # a calibration charge runs outside the fleet and keeps the full power, also when the limit was on before it
+        follow(1000, 30)
+        assert d.limited
+        d.allow_control = False
+        assert follow(100, 60) == 2400
+        assert not d.limited
+
+    asyncio.run(scenario())

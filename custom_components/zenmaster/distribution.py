@@ -571,6 +571,10 @@ class Distribution(EntityDevice):
         sign = -1 if charging else 1
         demand = abs(setpoint)
 
+        # what each device proves to manage, before any share is worked out: the others take the rest at once
+        for d in order:
+            d.update_limit(d.power_setpoint)
+
         # one pass: who runs this way, with the sums the shares need, and who stands; a device running the other way stops
         running: list[DistributionDevice] = []
         standing: list[DistributionDevice] = []
@@ -579,8 +583,8 @@ class Distribution(EntityDevice):
         rated = optimal = weight = 0
         for d in order:
             floors[d] = self.floor(d, charging)
-            p_max = abs(d.power_profile[charging].power)
-            weights[d] = p_max * ((100 - int(d.soc)) if charging else int(d.soc) ** SOC_BALANCE)
+            p_max = abs(d.power_profile[charging].available_power(d))
+            weights[d] = abs(d.power_profile[charging].power) * ((100 - int(d.soc)) if charging else int(d.soc) ** SOC_BALANCE)
             if d.power_actual * sign > 0:
                 running.append(d)
                 rated += p_max
@@ -598,7 +602,7 @@ class Distribution(EntityDevice):
 
         # each running device its share, the fullest first when charging and the emptiest first when discharging; capped at its rating and at what the rest cannot carry
         for i, d in enumerate(sorted(running, key=lambda d: d.soc, reverse=charging)):
-            p_max = abs(d.power_profile[charging].power)
+            p_max = abs(d.power_profile[charging].available_power(d))
             share = int(demand * weights[d] / weight) if weight else 0
             weight -= weights[d]
             rated -= p_max
