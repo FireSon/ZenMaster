@@ -562,7 +562,8 @@ class Distribution(EntityDevice):
                 # a delivery under the device's own minimum is dropped: its panels fill the pack instead
                 d.power(0 if 0 < d.individual < self.floor(d, False) else d.individual, self.mode)
 
-    def floor(self, d: DistributionDevice, charging: bool) -> int:
+    @staticmethod
+    def floor(d: DistributionDevice, charging: bool) -> int:
         # the least a device runs at this way: its own percentage of its rating, never under RANGE_MIN
         return int(max(RANGE_MIN, abs(d.power_profile[charging].power) * (MIN_CHARGE if charging else MIN_DISCHARGE) // 100))
 
@@ -626,9 +627,15 @@ class Distribution(EntityDevice):
         # start standing devices at their own minimum until the excess is covered, not when the excess stays under the next one's minimum: in the plan's order while optimize follows it,
         # otherwise the emptiest first when charging and the fullest first when discharging
         follow = self.planning and self.optimize and self.plan_rank.get(charging)
-        for d in standing if follow else sorted(standing, key=lambda d: d.soc, reverse=not charging):
+        if follow:
+            excess = need
+        for d in order if follow else sorted(standing, key=lambda d: d.soc, reverse=not charging):
             if excess < floors[d]:
                 break
+            # the plan's order: one that runs already counts in its place, one that runs further back does not hold the first ones off
+            if d in running:
+                excess -= 2 * (abs(d.power_profile[charging].power) // 4)
+                continue
             if d.soc_limit == (1 if charging else 2):
                 continue
             # no start when the others carry the demand and its share would be one the stop rule ends again

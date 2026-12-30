@@ -12,7 +12,7 @@ from homeassistant.components.recorder.statistics import statistics_during_perio
 
 from ..const import DistributionMode
 from ..device import DeviceState, DistributionDevice
-from ..distribution import WEAR_BIAS, Distribution
+from ..distribution import SOC_BALANCE, STOP_MULTI, WEAR_BIAS, Distribution
 from ..log import EVENT
 from ..sensor import HaSensor
 from ..switch import HaSwitch
@@ -26,6 +26,7 @@ AC_IN = 0.84  # of what a pack takes in over AC, this much comes back out
 DC_IN = 0.95  # of what a pack takes in from its own panels, this much comes back out
 WEAR_EUR = 0.03  # wear per kWh discharged, for a pack with the fleet's average wear
 CALIBRATE_EUR = 0.02  # discount per kWh in the pack at the end of the plan, for every day calibrate() counts
+SOC_EUR = 0.01  # per kWh for every 10 % of charge in the order of the batteries: 20 % more charge outweighs the largest difference in wear (Jan, 2026-12-31)
 TOP_EUR = 0.0001  # per quarter on the SoC above the tail level: next to nothing, it only puts the slow part of a charge last
 DAY = 96  # quarters in a day
 LOOKBACK = 5  # days of lows a new low is held against
@@ -357,16 +358,15 @@ class DistributionEntry(SolverEntry):
         if self.distribution.entities["mode"].update_value(mode := self._plan_direction()):
             EVENT.info("Mode set by the solver: %s", mode.name)
 
-    def _rank(self, lp: LpSolver, flow) -> dict[DistributionDevice, tuple[int, float]]:
-        # planned now first, the largest first; then planned later, the earliest start first; a battery without a plan in this direction is left out
-        rank = {}
-        for u in self._units:
-            planned = flow(u)[12 : 12 + lp.horizon]
-            if planned[0] > EPS_KW:
-                rank[u.device] = (0, -float(planned[0]))
-            elif (later := np.flatnonzero(planned > EPS_KW)).size:
-                rank[u.device] = (1, float(later[0]))
-        return rank
+    def _rank(self, way: int) -> dict[DistributionDevice, tuple[int, float]]:
+        # the order the bars start this quarter with
+        return {u.device: (0, self._price(u, way, u.device.soc)) for u in self._units if u.cap}
+
+    @staticmethod
+    def _price(u: BatteryUnit, way: int, percent: float) -> float:
+        # what decides who goes first, the cheapest: the wear of the pack per kWh, and its charge: a full one is cheap to discharge and dear to charge.
+        # It is no part of what the solver pays, or it would trade on it
+        return float(u.discharge.costs[0]) * 4 - way * SOC_EUR * percent / 10
 
     def entry_postfail(self, lp: LpSolver) -> None:
         # no plan this quarter: with optimize on the fleet stops instead of repeating the last plan
@@ -441,6 +441,85 @@ class DistributionEntry(SolverEntry):
                 if (hits := worth[1:][at & (worth[1:] >= LIMIT_EUR)]).size:
                     lp.summary.append({"code": code, "v": {"id": u.device.device_id, "name": u.device.name, "quarters": int(hits.size), "max": round(float(hits.max()), 4)}})
 
+    def _share(self, lp: LpSolver) -> None:
+        # the plan decides what the fleet does, the distribution who does it: every quarter it regulates goes over the batteries the way distribute_power shares it, so the bars show who runs together
+        # a battery with a consumer on its socket keeps its own plan
+        units = [u for u in self._units if u.cap and not u.device.off_grid_consumer]
+        soc = {u: float(u.soc.dest.data[12]) for u in units}
+        run, was = [], 0
+        for t in range(lp.horizon):
+            k = 12 + t
+            for u in units:
+                u.soc.dest.data[k] = soc[u]
+            planned = {way: {u: float((u.charge if way < 0 else u.discharge).dest.data[k]) for u in units} for way in (-1, 1)}
+            way = max(planned, key=lambda w: sum(planned[w].values()))
+            need = sum(planned[way].values())
+            if need > EPS_KW and sum(planned[-way].values()) <= EPS_KW:
+                # what each can move this quarter: its rating beside its own panels, and what is in the pack or the room in it
+                cap = {u: max(0.0, min(u.in_max, (1 - soc[u]) / u.gain / self.ac_in) if way < 0 else min(u.out_max - float(u.dc_out.dest.data[k]), soc[u] / u.gain)) for u in units}
+                if way != was:
+                    run = []
+                traded = (self.grid_buy if way < 0 else self.grid_sell).dest.data[k] > EPS_KW
+                # trading with the grid gives every battery its own setpoint, the plan's; else the order says who starts
+                run = [u for u in units if planned[way][u] > EPS_KW] if traded else self._running(way, need, run, cap, soc)
+                share = {u: min(planned[way][u], cap[u]) for u in run} if traded else {}
+                # over the running ones, and over all where those cannot carry it
+                for group in (run, units):
+                    share = self._fill(need, share, self._phase_cap(lp, t, share, cap, group) if way < 0 else cap, {u: self._weight(u, way, soc[u]) for u in group})
+                for u in units:
+                    (u.charge if way < 0 else u.discharge).dest.data[k] = share.get(u, 0.0)
+            was = way if need > EPS_KW else 0
+            # the plan counts on the probe it stored as well: every pack gets the same part of its window
+            probe = 0.25 * self.ac_in * float(self._probe_store.dest.data[k]) / sum(u.cap for u in units) if units else 0.0
+            for u in units:
+                soc[u] = min(max(1.0, soc[u]), max(0.0, soc[u] + probe + u.gain * float(self.ac_in * u.charge.dest.data[k] + DC_IN * u.dc_in.dest.data[k] - u.discharge.dest.data[k])))
+
+    def _phase_cap(self, lp: LpSolver, t: int, share: dict[BatteryUnit, float], cap: dict[BatteryUnit, float], group: list[BatteryUnit]) -> dict[BatteryUnit, float]:
+        # what a group can take on top of the shares inside the room of every phase, as the rows of the plan count it
+        own, phases, scale = {u.charge: share.get(u, 0.0) for u in cap}, len(lp.loads[0]), dict.fromkeys(group, 1.0)
+        for n, load in enumerate(lp.loads[0], 1):
+            on = lambda phase: 1.0 if phase == n else 0.0 if phase else 1.0 / phases
+            room = lp.limit - load[t] - sum(on(p) * float(own[c] if c in own else c.dest.data[12 + t]) for c, p in lp._phase_columns if c.dest is not None)
+            more = {u: on(int(u.device.power_phase or 0)) * (cap[u] - share.get(u, 0.0)) for u in group}
+            if (total := sum(more.values())) > max(0.0, room):
+                scale.update({u: min(scale[u], max(0.0, room) / total) for u in group if more[u]})
+        return {u: share.get(u, 0.0) + (cap[u] - share.get(u, 0.0)) * scale[u] for u in group}
+
+    @staticmethod
+    def _percent(u: BatteryUnit, soc: float) -> float:
+        # the SoC of a battery from the share of its window that is filled
+        return u.device.soc_min + soc * (u.device.soc_max - u.device.soc_min)
+
+    def _weight(self, u: BatteryUnit, way: int, soc: float) -> float:
+        # the weight of a battery in distribute_power: its rating times the room in the pack, or times what is in it to the power SOC_BALANCE
+        percent = self._percent(u, soc)
+        return u.in_max * (100 - percent) if way < 0 else u.out_max * percent**SOC_BALANCE
+
+    def _running(self, way: int, need: float, run: list[BatteryUnit], cap: dict[BatteryUnit, float], soc: dict[BatteryUnit, float]) -> list[BatteryUnit]:
+        # in the order of _price: the first one always, the next one while those before it would pass half their rating
+        rating = {u: u.in_max if way < 0 else u.out_max for u in cap}
+        chosen: list[BatteryUnit] = []
+        for u in sorted((u for u in cap if cap[u] > EPS_KW), key=lambda u: self._price(u, way, self._percent(u, soc[u]))):
+            if chosen and need <= sum(min(cap[x], rating[x] / 2) for x in chosen):
+                break
+            chosen.append(u)
+        # one that ran before them runs on until its share falls under what the stop rule of distribute_power ends
+        for u in run:
+            weight = self._weight(u, way, soc[u])
+            if u not in chosen and cap[u] > EPS_KW and 1000 * need * weight >= STOP_MULTI * Distribution.floor(u.device, way < 0) * (weight + sum(self._weight(x, way, soc[x]) for x in chosen)):
+                chosen.append(u)
+        return chosen
+
+    @staticmethod
+    def _fill(need: float, share: dict[BatteryUnit, float], cap: dict[BatteryUnit, float], weight: dict[BatteryUnit, float]) -> dict[BatteryUnit, float]:
+        # what is still needed on top of the shares, by weight; one that reaches its limit leaves the rest to the others
+        share = dict(share)
+        while (left := need - sum(share.values())) > 1e-6 and (open_ := [u for u in weight if cap[u] - share.get(u, 0.0) > 1e-6 and weight[u] > 0]):
+            total = sum(weight[u] for u in open_)
+            for u in open_:
+                share[u] = min(cap[u], share.get(u, 0.0) + left * weight[u] / total)
+        return share
+
     def entry_postrun(self, lp: LpSolver) -> None:
         d = self.distribution
         # the fleet's SoC for the chart: the units weighted by the kWh of their window
@@ -448,6 +527,7 @@ class DistributionEntry(SolverEntry):
             h = lp.horizon
             self._bat_soc.data[12 : 12 + h] = sum(u.cap * u.soc.dest.data[12 : 12 + h] for u in self._units) / total
         self._summarize(lp)
+        self._share(lp)
         self._due = True
 
         # "savings_today" runs from forecast to fact: realised since midnight plus the plan's expected
@@ -482,7 +562,7 @@ class DistributionEntry(SolverEntry):
         self._due, d = False, self.distribution
         # the plan's order per direction over AC; the distribution takes it over while optimize is on, from the next P1 tick
         if self._units:
-            d.plan_rank = {True: self._rank(lp, lambda u: u.charge.dest.data), False: self._rank(lp, lambda u: u.discharge.dest.data + u.dc_out.dest.data)}
+            d.plan_rank = {True: self._rank(-1), False: self._rank(1)}
             # every battery with storage its AC setpoint for this quarter, for the individual mode; what it delivers to its off-grid socket is in it, the device takes that off on every tick
             for u in self._units:
                 u.device.individual = int(1000 * (u.discharge.dest.data[12] + u.dc_out.dest.data[12] - u.charge.dest.data[12])) if u.cap else None

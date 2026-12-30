@@ -792,13 +792,56 @@ def test_charging_stays_under_the_limit_of_its_phase() -> None:
     assert 0.99 <= max(_series(_unit(dist, pack).charge)) <= 1.0 + 1e-6
 
 
-def test_the_plan_ranks_now_before_later() -> None:
-    # the slow battery is planned from the first quarter, the fast one only later: charging puts the slow one first
-    fast, slow = FakeDevice("fast", 10.0, power=2400, kwh=4.0), FakeDevice("slow", 10.0, power=800, kwh=4.0)
-    dist = make_distribution([fast, slow])
-    _solve(dist, [0.20 - 0.005 * t for t in range(16)] + [1.0] * 80, [0.0] * 16 + [0.60] * 16 + [0.0] * 160)
-    rank = dist.plan_rank[True]
-    assert rank[slow][0] == 0 and rank[fast][0] == 1, f"slow is planned now, fast later: {rank}"
+def test_the_order_weighs_wear_and_charge() -> None:
+    # 1 cent per 10 % of charge beside the wear: the fullest delivers first and the emptiest charges first, and at the same charge the one that worked least goes first both ways
+    full, low, worn = FakeDevice("full", 80.0), FakeDevice("low", 30.0), FakeDevice("worn", 80.0)
+    full.wear, low.wear, worn.wear = 2.0, 2.0, 3.0
+    dist = make_distribution([worn, low, full])
+    _solve(dist, [0.30] * 96, [0.0] * 192, load=[0.5] * 96)
+    out, into = (sorted(dist.plan_rank[way], key=dist.plan_rank[way].get) for way in (False, True))
+    assert out == [full, worn, low] and into == [low, full, worn]
+
+
+def _bars(dist: Distribution, devices: list[FakeDevice], t: int) -> list[float]:
+    # what the plan shows per battery in quarter t, in kW: delivering up, charging down
+    return [float(u.discharge.dest.data[12 + t] - u.charge.dest.data[12 + t]) for u in (_unit(dist, d) for d in devices)]
+
+
+def test_the_bars_show_every_battery_that_delivers() -> None:
+    # 2 kW for the house and 0.60 for a kWh: more than half of one rating, so two of 2.4 kW run together, the fullest two, and the empty one rests
+    low, high, mid = FakeDevice("low", 20.0), FakeDevice("high", 85.0), FakeDevice("mid", 80.0)
+    dist = make_distribution([low, high, mid])
+    _solve(dist, [0.60] * 96, [0.0] * 192, load=[2.0] * 8 + [0.0] * 88)
+    for t in range(8):
+        a, b, c = _bars(dist, [low, high, mid], t)
+        assert a == 0.0 and b >= c > 0.5, f"quarter {t}: {a}, {b}, {c}"
+        assert a + b + c == pytest.approx(dist.solver_entry._bat_discharge.dest.data[12 + t], abs=1e-6)
+    # the charge of each battery follows its own bars
+    u = _unit(dist, high)
+    assert u.soc.dest.data[13] == pytest.approx(u.soc.dest.data[12] - _bars(dist, [high], 0)[0] * u.gain, abs=1e-6)
+
+
+def test_the_bars_start_with_the_first_in_the_order() -> None:
+    # 1 kW is within half of one rating: the fullest carries it alone, though the other one delivers now
+    runs, fuller = FakeDevice("runs", 60.0), FakeDevice("fuller", 85.0)
+    runs.power_actual = 900
+    dist = make_distribution([runs, fuller])
+    _solve(dist, [0.60] * 96, [0.0] * 192, load=[1.0] * 4 + [0.0] * 92)
+    a, b = _bars(dist, [runs, fuller], 0)
+    assert a == 0.0 and b > 0.9
+
+
+def test_the_bars_of_a_charge_stay_under_the_limit_of_a_phase() -> None:
+    # 3 kW for the house is 1 kW per phase: what two batteries on L1 charge stays under it, also after the batteries have run in another order than the solver had
+    a, b, c = FakeDevice("a", 60.0), FakeDevice("b", 50.0), FakeDevice("c", 55.0)
+    a.power_phase = b.power_phase = Phase.l1
+    c.power_phase = Phase.l2
+    dist = make_distribution([a, b, c])
+    dist.max_kw = 3.0
+    _solve(dist, [0.60] * 24 + [0.05] * 32 + [0.60] * 40, [0.0] * 192, load=[1.5] * 24 + [0.0] * 32 + [1.5] * 40)
+    bars = [_bars(dist, [a, b, c], t) for t in range(96)]
+    assert min(x + y for x, y, _ in bars) >= -1.0 - 1e-6 and min(z for *_, z in bars) >= -1.0 - 1e-6
+    assert min(x + y for x, y, _ in bars) < -0.5, "they do charge"
 
 
 def _ranked(optimize: bool) -> tuple[list[FakeDevice], list[FakeDevice]]:
@@ -829,6 +872,19 @@ def test_a_standing_battery_starts_in_the_plan_order() -> None:
     dist.plan_rank = {False: {x: (0, -1.0)}, True: {}}
     dist.distribute_power(600, [x, y])
     assert x.power_setpoint == int(2400 * distribution_module.MIN_DISCHARGE // 100) and y.power_setpoint == 0  # it starts at its own minimum
+
+
+def test_the_first_in_the_order_starts_though_another_runs() -> None:
+    # an almost empty battery carries 1 kW alone and the plan puts a full one first: that one starts, and the empty one stops by itself
+    full, empty = FakeDevice("full", 88.0), FakeDevice("empty", 25.0)
+    dist = make_distribution([empty, full])
+    dist.planning = dist.optimize = True
+    dist.plan_rank = {False: {full: (0, 0.0), empty: (0, 1.0)}, True: {}}
+    empty.power_actual = empty.power_setpoint = 1000
+    now = run(dist, 1000, 1000.0, 3)
+    assert full.power_actual > 0
+    run(dist, 1000, now, 200)
+    assert full.power_actual > 900 and empty.power_actual == 0
 
 
 def _individual(d1: FakeDevice, d2: FakeDevice) -> Distribution:
