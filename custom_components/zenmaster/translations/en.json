@@ -1782,7 +1782,6 @@
       },
       "weekdays": "Sun,Mon,Tue,Wed,Thu,Fri,Sat",
       "manage": {
-        "title": "Add",
         "add": "Add",
         "open": "Manage",
         "consumer": "Consumers",

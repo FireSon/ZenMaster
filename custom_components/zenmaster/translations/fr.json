@@ -1782,7 +1782,6 @@
       },
       "weekdays": "dim,lun,mar,mer,jeu,ven,sam",
       "manage": {
-        "title": "Ajouter",
         "add": "Ajouter",
         "open": "Gérer",
         "consumer": "Consommateurs",

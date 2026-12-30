@@ -65,7 +65,7 @@ export class ZmOverview extends LitElement {
   @state() private _pendingMode: string | null = null;  // the option just picked, until the entity confirms it
   @state() private _activeOnly = localStorage.getItem('zm-active-only') === '1';  // the device rows: all, or only the ones that are not offline; kept per browser like the tab
   @state() private _manage = false;  // the add and edit dialog is open
-  @state() private _manageSel = '';  // the device its pencil opened the dialog on
+  @state() private _manageSel = '';  // the device or consumer its pencil opened the dialog on
   @state() private _narrow = NARROW.matches;
   @state() private _ctlOpen = false;  // on the phone the controls start folded to their header
   @state() private _day: string | null = null;  // the past day shown, null for the live plan
@@ -359,7 +359,7 @@ export class ZmOverview extends LitElement {
     window.dispatchEvent(new CustomEvent('location-changed'));
   };
 
-  // the name links to the HA device; adding and editing go through the manage dialog, a device's pencil opens it on that device
+  // the name links to the HA device; adding and editing go through the manage dialog, the pencil of a device or consumer opens it on that one
   private _haName(name: string, eid: string, id = '') {
     const href = this._haHref(eid);
     return html`
@@ -444,7 +444,7 @@ export class ZmOverview extends LitElement {
     return html`
       <div class="row">
         <div class="lbl">
-          <div class="nm"><div class="n">${this._haName(c.label, eid)}</div><div class="m">${(ph => ph ? html`<span class="ph">${ph}</span>` : nothing)(this._consPhase(c.id))}${c.sub}</div></div>
+          <div class="nm"><div class="n">${this._haName(c.label, eid, c.id)}</div><div class="m">${(ph => ph ? html`<span class="ph">${ph}</span>` : nothing)(this._consPhase(c.id))}${c.sub}</div></div>
           <div class="w" style="color:${c.iconColor}">${c.powerW}<span class="u"> W</span></div>
           <div class="st" style="color:${c.statusColor}">${c.statusLabel}</div>
           ${this.view === 'plan' ? html`<div class="dpop">${tiles.map((x: any) => this._dtile(x.k, x.v, x.u))}${c.actions.length ? this._acts(c) : nothing}</div>` : nothing}

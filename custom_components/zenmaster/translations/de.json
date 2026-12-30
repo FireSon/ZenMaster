@@ -1782,7 +1782,6 @@
       },
       "weekdays": "So,Mo,Di,Mi,Do,Fr,Sa",
       "manage": {
-        "title": "Hinzufügen",
         "add": "Hinzufügen",
         "open": "Verwalten",
         "consumer": "Verbraucher",

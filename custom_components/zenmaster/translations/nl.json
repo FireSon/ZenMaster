@@ -1782,7 +1782,6 @@
       },
       "weekdays": "zo,ma,di,wo,do,vr,za",
       "manage": {
-        "title": "Toevoegen",
         "add": "Toevoegen",
         "open": "Beheren",
         "consumer": "Verbruikers",
