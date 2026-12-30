@@ -421,8 +421,8 @@ def test_update_wear_computes_cycles_and_rte(monkeypatch, caplog) -> None:
     rte: list[float] = []
     d1.entities["rte"] = SimpleNamespace(update_value=lambda v: rte.append(v))
 
-    # daily counter growth (kWh): 24 kWh in, 21.6 kWh out over the window; SoC dropped from 50% to 40%
-    stats = {"sensor.d1_in": [{"change": 10.0}, {"change": 14.0}], "sensor.d1_out": [{"change": 21.6}], "sensor.d1_soc": [{"mean": 50}, {"mean": 40}]}
+    # daily counter growth (kWh): 24 kWh in, 21.6 kWh out over the window, both counters once back to 0; SoC dropped from 50% to 40%
+    stats = {"sensor.d1_in": [{"change": 10.0}, {"change": -67.0}, {"change": 14.0}], "sensor.d1_out": [{"change": -54.0}, {"change": 21.6}], "sensor.d1_soc": [{"mean": 50}, {"mean": 40}]}
 
     # the raw states: one charge that hangs half an hour on 98 % at 600 W
     raw = {"sensor.d1_soc": [(0.0, 90), (60.0, 95), (120.0, 96), (180.0, 97), (240.0, 98), (2040.0, 99), (2100.0, 100)], "sensor.d1_home_in": [(0.0, 2000), (240.0, 600), (2100.0, 0)]}
