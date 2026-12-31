@@ -763,12 +763,12 @@ def test_the_fleet_columns_are_the_sum_of_the_batteries() -> None:
 
 
 def test_the_less_worn_battery_covers_the_house_first() -> None:
-    # both full, the house needs 1 kW for two quarters at 50 cent: the one that has worked less delivers it
+    # both full, the house needs 600 W for two quarters at 50 cent, too little for two: the one that has worked less delivers it
     worn, fresh = FakeDevice("worn", 90.0, kwh=4.0), FakeDevice("fresh", 90.0, kwh=4.0)
     worn.wear, fresh.wear = 2.0, 0.5
     dist = make_distribution([worn, fresh])
-    _solve(dist, [0.50] * 96, [0.0] * 192, load=[0.0] * 4 + [1.0, 1.0] + [0.0] * 90)
-    assert sum(_series(_unit(dist, fresh).discharge)) == pytest.approx(2.0, abs=1e-6)
+    _solve(dist, [0.50] * 96, [0.0] * 192, load=[0.0] * 4 + [0.6, 0.6] + [0.0] * 90)
+    assert sum(_series(_unit(dist, fresh).discharge)) == pytest.approx(1.2, abs=1e-6)
     assert sum(_series(_unit(dist, worn).discharge)) == pytest.approx(0.0, abs=1e-6)
 
 
@@ -829,6 +829,29 @@ def test_the_bars_start_with_the_first_in_the_order() -> None:
     _solve(dist, [0.60] * 96, [0.0] * 192, load=[1.0] * 4 + [0.0] * 92)
     a, b = _bars(dist, [runs, fuller], 0)
     assert a == 0.0 and b > 0.9
+
+
+@pytest.mark.parametrize("peak", [0, 2600])
+@pytest.mark.parametrize("load", [600, 1000, 2200])
+@pytest.mark.parametrize("socs", [(71, 63, 48, 14), (88, 25, 20, 15), (60, 60, 60, 60)])
+def test_the_regulation_runs_the_batteries_the_bars_show(socs: tuple, load: int, peak: int) -> None:
+    # the same demand in the plan and on the meter: the batteries with a bar are the ones that deliver, whether or not a peak started others before
+    fleet = [FakeDevice(f"d{i}", float(soc), power=800 if i == 2 else 2400) for i, soc in enumerate(socs)]
+    dist = make_distribution(fleet)
+    dist.planning = dist.optimize = True
+    _solve(dist, [0.60] * 96, [0.0] * 192, load=[load / 1000] * 4 + [0.0] * 92)
+    shown = [d.device_id for d, kw in zip(fleet, _bars(dist, fleet, 0)) if kw > 0.02]
+
+    async def ticks() -> None:
+        # in one event loop: a new one per tick runs Windows out of sockets
+        for t in range(390):
+            await dist._process_p1((peak if t < 60 and peak else load) - sum(d.power_actual for d in fleet), dist.power, 1000.0 + t)
+            for d in fleet:
+                d.power_actual = d.power_setpoint
+
+    asyncio.run(ticks())
+    assert [d.device_id for d in fleet if d.power_actual > 0] == shown
+    assert sum(d.power_actual for d in fleet) == pytest.approx(load, abs=40)
 
 
 def test_the_bars_of_a_charge_stay_under_the_limit_of_a_phase() -> None:

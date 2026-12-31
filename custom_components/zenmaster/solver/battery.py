@@ -12,7 +12,7 @@ from homeassistant.components.recorder.statistics import statistics_during_perio
 
 from ..const import DistributionMode
 from ..device import DeviceState, DistributionDevice
-from ..distribution import SOC_BALANCE, STOP_MULTI, WEAR_BIAS, Distribution
+from ..distribution import SOC_BALANCE, WEAR_BIAS, Distribution
 from ..log import EVENT
 from ..sensor import HaSensor
 from ..switch import HaSwitch
@@ -26,6 +26,7 @@ AC_IN = 0.84  # of what a pack takes in over AC, this much comes back out
 DC_IN = 0.95  # of what a pack takes in from its own panels, this much comes back out
 WEAR_EUR = 0.03  # wear per kWh discharged, for a pack with the fleet's average wear
 CALIBRATE_EUR = 0.02  # discount per kWh in the pack at the end of the plan, for every day calibrate() counts
+STAY_EUR = 0.005  # per kWh the ones that run are ahead in that order, as much as 5 % of charge: without it nearly equal batteries take turns every quarter
 SOC_EUR = 0.01  # per kWh for every 10 % of charge in the order of the batteries: 20 % more charge outweighs the largest difference in wear (Jan, 2026-12-31)
 TOP_EUR = 0.0001  # per quarter on the SoC above the tail level: next to nothing, it only puts the slow part of a charge last
 DAY = 96  # quarters in a day
@@ -360,7 +361,7 @@ class DistributionEntry(SolverEntry):
 
     def _rank(self, way: int) -> dict[DistributionDevice, tuple[int, float]]:
         # the order the bars start this quarter with
-        return {u.device: (0, self._price(u, way, u.device.soc)) for u in self._units if u.cap}
+        return {u.device: (0, self._price(u, way, u.device.soc) - (STAY_EUR if u.device.power_actual * way > 0 else 0.0)) for u in self._units if u.cap}
 
     @staticmethod
     def _price(u: BatteryUnit, way: int, percent: float) -> float:
@@ -446,7 +447,7 @@ class DistributionEntry(SolverEntry):
         # a battery with a consumer on its socket keeps its own plan
         units = [u for u in self._units if u.cap and not u.device.off_grid_consumer]
         soc = {u: float(u.soc.dest.data[12]) for u in units}
-        run, was = [], 0
+        run = [u for u in units if u.device.power_actual]
         for t in range(lp.horizon):
             k = 12 + t
             for u in units:
@@ -457,18 +458,17 @@ class DistributionEntry(SolverEntry):
             if need > EPS_KW and sum(planned[-way].values()) <= EPS_KW:
                 # what each can move this quarter: its rating beside its own panels, and what is in the pack or the room in it
                 cap = {u: max(0.0, min(u.in_max, (1 - soc[u]) / u.gain / self.ac_in) if way < 0 else min(u.out_max - float(u.dc_out.dest.data[k]), soc[u] / u.gain)) for u in units}
-                if way != was:
-                    run = []
                 traded = (self.grid_buy if way < 0 else self.grid_sell).dest.data[k] > EPS_KW
-                # trading with the grid gives every battery its own setpoint, the plan's; else the order says who starts
-                run = [u for u in units if planned[way][u] > EPS_KW] if traded else self._running(way, need, run, cap, soc)
+                # trading with the grid gives every battery its own setpoint, the plan's; else those that distribute_power lets run at this demand
+                weight, least = {u: self._weight(u, way, soc[u]) for u in units}, {u: Distribution.floor(u.device, way < 0) / 1000 for u in units}
+                order = sorted((u for u in units if cap[u] > EPS_KW), key=lambda u: self._price(u, way, self._percent(u, soc[u])) - (STAY_EUR if u in run else 0.0))
+                run = [u for u in units if planned[way][u] > EPS_KW] if traded else Distribution.together(need, order, cap, weight, least)
                 share = {u: min(planned[way][u], cap[u]) for u in run} if traded else {}
                 # over the running ones, and over all where those cannot carry it
                 for group in (run, units):
-                    share = self._fill(need, share, self._phase_cap(lp, t, share, cap, group) if way < 0 else cap, {u: self._weight(u, way, soc[u]) for u in group})
+                    share = self._fill(need, share, self._phase_cap(lp, t, share, cap, group) if way < 0 else cap, {u: weight[u] for u in group})
                 for u in units:
                     (u.charge if way < 0 else u.discharge).dest.data[k] = share.get(u, 0.0)
-            was = way if need > EPS_KW else 0
             # the plan counts on the probe it stored as well: every pack gets the same part of its window
             probe = 0.25 * self.ac_in * float(self._probe_store.dest.data[k]) / sum(u.cap for u in units) if units else 0.0
             for u in units:
@@ -494,21 +494,6 @@ class DistributionEntry(SolverEntry):
         # the weight of a battery in distribute_power: its rating times the room in the pack, or times what is in it to the power SOC_BALANCE
         percent = self._percent(u, soc)
         return u.in_max * (100 - percent) if way < 0 else u.out_max * percent**SOC_BALANCE
-
-    def _running(self, way: int, need: float, run: list[BatteryUnit], cap: dict[BatteryUnit, float], soc: dict[BatteryUnit, float]) -> list[BatteryUnit]:
-        # in the order of _price: the first one always, the next one while those before it would pass half their rating
-        rating = {u: u.in_max if way < 0 else u.out_max for u in cap}
-        chosen: list[BatteryUnit] = []
-        for u in sorted((u for u in cap if cap[u] > EPS_KW), key=lambda u: self._price(u, way, self._percent(u, soc[u]))):
-            if chosen and need <= sum(min(cap[x], rating[x] / 2) for x in chosen):
-                break
-            chosen.append(u)
-        # one that ran before them runs on until its share falls under what the stop rule of distribute_power ends
-        for u in run:
-            weight = self._weight(u, way, soc[u])
-            if u not in chosen and cap[u] > EPS_KW and 1000 * need * weight >= STOP_MULTI * Distribution.floor(u.device, way < 0) * (weight + sum(self._weight(x, way, soc[x]) for x in chosen)):
-                chosen.append(u)
-        return chosen
 
     @staticmethod
     def _fill(need: float, share: dict[BatteryUnit, float], cap: dict[BatteryUnit, float], weight: dict[BatteryUnit, float]) -> dict[BatteryUnit, float]:
