@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import math
 import time
 from collections import deque
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import paho.mqtt.client as mqtt
 from aiohttp import ClientError, ClientTimeout
 from homeassistant.components import persistent_notification
@@ -609,10 +609,24 @@ class ZendureSolarFlow(ZendureDevice, DistributionDevice):
         while at + LINE_STEP_S <= until:
             at += LINE_STEP_S
             target = next((target for sent, target in reversed(self._sent) if max(sent + self.wait, self.start_at) <= at), watts)
-            speed = self.speed[2 * (target > 0 or not target and watts > 0) + (abs(target) < abs(watts))] or self.ramp[target > watts]
-            step = speed * LINE_STEP_S if speed >= 1 else abs(target - watts) * (1 - math.exp(-speed * LINE_STEP_S))
-            watts += max(-step, min(step, target - watts))
+            watts = self.toward(watts, target, LINE_STEP_S)
             self._line.append((at, watts))
+
+    def toward(self, watts: float, target: float, seconds):
+        # where the power is this long after it started to move to the target; seconds is one time or an array of them
+        speed = self.speed[2 * (target > 0 or not target and watts > 0) + (abs(target) < abs(watts))] or self.ramp[int(target > watts)]
+        step = speed * seconds if speed >= 1 else abs(target - watts) * (1 - np.exp(-speed * seconds))
+        return watts + np.clip(target - watts, -step, step)
+
+    def power_history(self, sent: list[tuple[float, float]], grid: np.ndarray) -> np.ndarray:
+        # the calculated power on a grid of LINE_STEP_S, from the setpoints in the recorder
+        watts, power = 0.0, np.zeros(len(grid))
+        starts = [*np.searchsorted(grid, [at + self.wait for at, _ in sent]), len(grid)]
+        for (_, target), a, b in zip(sent, starts, starts[1:]):
+            if b > a:
+                power[a:b] = self.toward(watts, target, np.arange(1, b - a + 1) * LINE_STEP_S)
+                watts = power[b - 1]
+        return power
 
     def power_metered(self, age: float = LINE_AHEAD_S) -> int:
         # what the device delivered over the second the meter value covers, from the setpoints sent and how it follows them

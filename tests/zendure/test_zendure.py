@@ -9,10 +9,12 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from datetime import datetime, timezone
 
+import numpy as np
 import pytest
 from aiohttp import ClientConnectionError
 
 from conftest import fake_hass
+import custom_components.zenmaster.distribution as distribution_module
 import custom_components.zenmaster.sensor as sensor_module
 import custom_components.zenmaster.zendure.device as device_module
 import custom_components.zenmaster.zendure.solarflow as zendure_module
@@ -1692,7 +1694,7 @@ def test_the_calculated_power_follows_single_jumps(monkeypatch) -> None:
 
 
 def test_the_fleet_measures_how_old_the_meter_value_is(monkeypatch) -> None:
-    # four recordings of single jumps (SF2400, 24 and 25-12-2026) with a meter value that was 0, 0.65, 0.75 and 1 s old: the fleet finds that age from the jumps, and with it the house demand stays flat
+    # four recordings of single jumps (SF2400, 24 and 25-12-2026) with a meter value that was 0, 0.65, 0.75 and 1 s old: on a line that is known the fleet finds its place from the jumps, and with it the house demand stays flat
     recordings = json.load(open(os.path.join(os.path.dirname(__file__), "meter_second_20261224.json"), encoding="utf-8"))
 
     async def scenario(name: str) -> tuple[float, float, float]:
@@ -1703,6 +1705,7 @@ def test_the_fleet_measures_how_old_the_meter_value_is(monkeypatch) -> None:
         d.connection = ConnectionType.ZENSDK
         dist = Distribution(fake_hass(), "entry")
         dist.devices, dist.wear_date, dist.order_date, dist.mode = [d], float("inf"), float("inf"), DistributionMode.OFF
+        dist.meter_line = (0.3, 1.5, 0.8)
         for e in dist.entities.values():
             e.hass = None
         house: tuple[list[float], list[float]] = ([], [])
@@ -1723,6 +1726,49 @@ def test_the_fleet_measures_how_old_the_meter_value_is(monkeypatch) -> None:
         age, with_age, without = asyncio.run(scenario(name))
         assert measured - 0.15 <= age - zendure_module.LINE_AHEAD_S <= measured + 0.25, (name, age)
         assert with_age < 16 and with_age < without, (name, with_age, without)
+
+
+@pytest.mark.parametrize("shifts", [True, False])
+def test_the_line_of_the_meter_is_learned_from_the_recorder(shifts: bool, monkeypatch) -> None:
+    # three days of setpoints with a gap of 6 hours in each, and a meter that is a fixed 0.4 s old or climbs 0.3 s per hour and falls back 1.1 s; on the calculated power that is 1 s more
+    async def scenario() -> None:
+        end, rng = 1798700000.0, np.random.default_rng(1)
+        start = end - 3 * 86400
+        monkeypatch.setattr(distribution_module, "dt_util", SimpleNamespace(now=lambda: datetime.fromtimestamp(end, timezone.utc)))
+        age = lambda at: 1.2 + np.mod(0.3 * (at - start) / 3600, 1.1) if shifts else np.full(len(at), 1.4)
+        d = make_device()
+        d.unload()
+        row = find_product("solarFlow2400AC+")
+        d.reacts(row.wait, row.cold, row.speed)
+        # eight setpoints 15 s apart, every 10 minutes
+        bursts = [at for at in np.arange(start + 60, end - 200, 600) if (at - start) % 86400 > 6 * 3600]
+        sent = [(at + 15 * i, float(rng.integers(300, 1500))) for at in bursts for i in range(8)]
+        grid = np.arange(start - 60, end, zendure_module.LINE_STEP_S)
+        total = np.cumsum(d.power_history(sent, grid))
+        times = np.concatenate([np.arange(at, at + 150) for at in bursts])
+        shown = np.searchsorted(grid, times - age(times)) - 1
+        meter = list(zip(times, 2000 + rng.normal(0, 20, len(times)) - (total[shown] - total[shown - 10]) / 10))
+
+        async def series(entity_id, since, until):
+            return [(at, watts) for at, watts in (meter if entity_id == "p1" else sent) if since.timestamp() <= at < until.timestamp()]
+
+        async def job(work, *args):
+            return work(*args)
+
+        hass = fake_hass()
+        hass.async_add_executor_job = job
+        dist = Distribution(hass, "entry")
+        dist.devices, dist.p1_entities, dist.series = [d], [[("p1", 1)], [], [], []], series
+        await dist.learn_meter()
+        assert len(dist.meter_fits) == 3
+        if shifts:
+            slope, drop, low = dist.meter_line
+            assert abs(slope - 0.3) < 0.03 and abs(drop - 1.1) < 0.11 and abs(low - 1.2) < 0.15, dist.meter_line
+            assert abs(dist.meter_ages(end)[dist.meter_jumps.argmin()] - age(np.array([end]))[0]) < 0.2
+        else:
+            assert dist.meter_line is None and abs(dist.meter_age - 1.4) <= 0.1, dist.meter_age
+
+    asyncio.run(scenario())
 
 
 def test_the_loop_reads_fast_until_the_setpoint_is_reached(monkeypatch) -> None:

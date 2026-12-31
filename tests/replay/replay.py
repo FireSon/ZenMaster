@@ -115,6 +115,8 @@ class ReplayDevice(DistributionDevice):
         at = self.at - self.meter_age
         return round(next((watts for t, watts in reversed(self._line) if t <= at), self._line[0][1]))
 
+    toward = ZendureSolarFlow.toward
+
     def report(self, now: float) -> None:
         # as the driver on a reading: a device that has followed its setpoints in the calculation is what it reports
         ZendureSolarFlow.line_to(self, now)
