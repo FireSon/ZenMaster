@@ -562,9 +562,25 @@ class Distribution(EntityDevice):
                 # a delivery under the device's own minimum is dropped: its panels fill the pack instead
                 d.power(0 if 0 < d.individual < self.floor(d, False) else d.individual, self.mode)
 
-    def floor(self, d: DistributionDevice, charging: bool) -> int:
+    @staticmethod
+    def floor(d: DistributionDevice, charging: bool) -> int:
         # the least a device runs at this way: its own percentage of its rating, never under RANGE_MIN
         return int(max(RANGE_MIN, abs(d.power_profile[charging].power) * (MIN_CHARGE if charging else MIN_DISCHARGE) // 100))
+
+    @staticmethod
+    def together(need: float, order: list, room: dict, weight: dict, least: dict) -> list:
+        # who runs at this demand, the same for the regulation and the bars of the plan: the first in the order always, and the next ones up to the first that the stop rule would not leave running,
+        # so with it each one's share is at least STOP_MULTI times its own minimum; also when the ones before it cannot carry the demand
+        run: list = []
+        for d in order:
+            # one that is full or empty is passed over
+            if room[d] <= 0:
+                continue
+            total = sum(weight[x] for x in run) + weight[d]
+            if run and need <= sum(room[x] for x in run) and any(need * weight[x] < STOP_MULTI * least[x] * total for x in (*run, d)):
+                break
+            run.append(d)
+        return run
 
     def distribute_power(self, setpoint: int, order: list[DistributionDevice]) -> None:
         """The setpoint over the devices that already run this way, weighted by rated power and the room in the pack; a standing one starts at its own minimum when the running ones would pass twice their optimal band."""
@@ -601,8 +617,14 @@ class Distribution(EntityDevice):
         need, carried, total = demand, rated, weight  # what the start and the stop rule below hold a device against
         demand = min(rated, demand)
 
-        # each running device its share, the fullest first when charging and the emptiest first when discharging; capped at its rating and at what the rest cannot carry
-        for i, d in enumerate(sorted(running, key=lambda d: d.soc, reverse=charging)):
+        # with optimize on the plan's order says who runs at this demand
+        chosen = None
+        if self.planning and self.optimize and self.plan_rank.get(charging):
+            room = {d: 0 if d.soc_limit == (1 if charging else 2) else abs(d.power_profile[charging].available_power(d)) for d in order}
+            chosen = self.together(need, order, room, weights, floors)
+
+        # each running device its share, the one the plan's order leaves out first, then the fullest when charging and the emptiest when discharging; capped at its rating and at what the rest cannot carry
+        for i, d in enumerate(sorted(running, key=lambda d: (chosen is not None and d in chosen, d.soc * sign))):
             p_max = abs(d.power_profile[charging].available_power(d))
             share = int(demand * weights[d] / weight) if weight else 0
             weight -= weights[d]
@@ -612,7 +634,11 @@ class Distribution(EntityDevice):
                 share = min(demand - rated, demand, p_max)
             # the first one stops once its share has stayed under STOP_MULTI times its own minimum (once when it runs alone) for long enough, it has run RUN_MIN_S since its start and the others, if any, carry the demand without it
             if i == 0:
-                if (delta := (STOP_MULTI if len(running) > 1 else 1) * floors[d] - share) > 0:
+                delta = (STOP_MULTI if len(running) > 1 else 1) * floors[d] - share
+                # the plan's order: one it leaves out counts down whatever its share is, the others do not while they run together
+                if chosen is not None and len(running) > 1:
+                    delta = 0 if d in chosen else floors[d]
+                if delta > 0:
                     self.pwr_low += delta
                 else:
                     self.pwr_low = 0
@@ -623,10 +649,17 @@ class Distribution(EntityDevice):
             done = sign * (max(0, d.power_setpoint - d.solar) if d.passing else d.power_setpoint)
             demand = max(0, demand - (done if abs(done - share) < d.DEADBAND_W else share))
 
-        # start standing devices at their own minimum until the excess is covered, not when the excess stays under the next one's minimum: in the plan's order while optimize follows it,
-        # otherwise the emptiest first when charging and the fullest first when discharging
-        follow = self.planning and self.optimize and self.plan_rank.get(charging)
-        for d in standing if follow else sorted(standing, key=lambda d: d.soc, reverse=not charging):
+        # with optimize on the ones the plan's order puts to work start, at their own minimum
+        if chosen is not None:
+            for d in chosen:
+                if d in standing and need >= max(floors[d], RANGE_MIN + 1):
+                    d.power(sign * floors[d], self.mode)
+                    self.run_since[d] = self.p1_time
+                    self.pwr_low = 0
+            return
+
+        # otherwise standing devices start at their own minimum until the excess is covered, not when the excess stays under the next one's minimum: the emptiest first when charging and the fullest first when discharging
+        for d in sorted(standing, key=lambda d: d.soc, reverse=not charging):
             if excess < floors[d]:
                 break
             if d.soc_limit == (1 if charging else 2):
@@ -796,9 +829,9 @@ class Distribution(EntityDevice):
             sensors = {key: d.entities[key].entity_id for key in ("battery_input_aggr", "battery_output_aggr", "soc")}
             stats = await get_instance(self.hass).async_add_executor_job(statistics_during_period, self.hass, start, None, set(sensors.values()), "hour", None, {"mean", "change"})
 
-            # the hourly growth of the kWh counters, summed over the window; a device that stops reporting adds nothing
-            kwh_in = sum(row["change"] or 0 for row in stats.get(sensors["battery_input_aggr"], []))
-            kwh_out = sum(row["change"] or 0 for row in stats.get(sensors["battery_output_aggr"], []))
+            # the hourly growth of the kWh counters, summed over the window; a device that stops reporting or a counter that starts again adds nothing
+            kwh_in = sum(max(0, row["change"] or 0) for row in stats.get(sensors["battery_input_aggr"], []))
+            kwh_out = sum(max(0, row["change"] or 0) for row in stats.get(sensors["battery_output_aggr"], []))
             d.wear = (kwh_in + kwh_out) / (2 * d.kwh) if d.kwh else 0.0  # equivalent full cycles per week
             # the tail of its charges to full, from the raw states: after a start, and after a day in which it got full
             if d.tail is None or (d.full_at or 0) > time.time() - 86400:

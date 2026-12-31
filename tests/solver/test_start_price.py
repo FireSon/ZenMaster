@@ -13,7 +13,7 @@ def _plan(basis: float) -> tuple[float, float]:
     fleet.stock, fleet.basis = 1.0, basis
     for _ in range(2):  # the second run knows the fleet's size
         assert asyncio.run(live.run(now)) is not None
-    stock = [sum(u.cap * u.soc.dest.data[12 + t] for u in fleet._units) for t in range(live.horizon)]
+    stock = fleet._bat_soc.data[12 : 12 + live.horizon] * sum(u.cap for u in fleet._units)
     return stock[0], min(stock)
 
 
