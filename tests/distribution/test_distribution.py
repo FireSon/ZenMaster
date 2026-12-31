@@ -833,7 +833,7 @@ def test_the_bars_start_with_the_first_in_the_order() -> None:
 
 @pytest.mark.parametrize("peak", [0, 2600])
 @pytest.mark.parametrize("load", [600, 1000, 2200])
-@pytest.mark.parametrize("socs", [(71, 63, 48, 14), (88, 25, 20, 15), (60, 60, 60, 60)])
+@pytest.mark.parametrize("socs", [(71, 63, 48, 14), (88, 25, 20, 15), (61, 60.5, 60, 59.5)])
 def test_the_regulation_runs_the_batteries_the_bars_show(socs: tuple, load: int, peak: int) -> None:
     # the same demand in the plan and on the meter: the batteries with a bar are the ones that deliver, whether or not a peak started others before
     fleet = [FakeDevice(f"d{i}", float(soc), power=800 if i == 2 else 2400) for i, soc in enumerate(socs)]
@@ -852,6 +852,14 @@ def test_the_regulation_runs_the_batteries_the_bars_show(socs: tuple, load: int,
     asyncio.run(ticks())
     assert [d.device_id for d in fleet if d.power_actual > 0] == shown
     assert sum(d.power_actual for d in fleet) == pytest.approx(load, abs=40)
+
+
+def test_the_first_that_does_not_fit_ends_the_row() -> None:
+    # the big third would leave the small second too little: the small fourth, further back in the order, does not take its place; one that is empty is passed over
+    share = lambda order, room: Distribution.together(998, order, room, {"big": 68, "small": 13, "third": 59, "fourth": 15}, {"big": 180, "small": 60, "third": 180, "fourth": 60})
+    room = {"big": 2000, "small": 800, "third": 2400, "fourth": 800}
+    assert share(["big", "small", "third", "fourth"], room) == ["big", "small"]
+    assert share(["big", "small", "third", "fourth"], room | {"third": 0}) == ["big", "small", "fourth"]
 
 
 def test_the_bars_of_a_charge_stay_under_the_limit_of_a_phase() -> None:

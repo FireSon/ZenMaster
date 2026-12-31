@@ -569,13 +569,17 @@ class Distribution(EntityDevice):
 
     @staticmethod
     def together(need: float, order: list, room: dict, weight: dict, least: dict) -> list:
-        # who runs at this demand, the same for the regulation and the bars of the plan: the first in the order always, and every next one that the stop rule would leave running,
+        # who runs at this demand, the same for the regulation and the bars of the plan: the first in the order always, and the next ones up to the first that the stop rule would not leave running,
         # so with it each one's share is at least STOP_MULTI times its own minimum; also when the ones before it cannot carry the demand
         run: list = []
         for d in order:
+            # one that is full or empty is passed over
+            if room[d] <= 0:
+                continue
             total = sum(weight[x] for x in run) + weight[d]
-            if room[d] > 0 and (not run or need > sum(room[x] for x in run) or all(need * weight[x] >= STOP_MULTI * least[x] * total for x in (*run, d))):
-                run.append(d)
+            if run and need <= sum(room[x] for x in run) and any(need * weight[x] < STOP_MULTI * least[x] * total for x in (*run, d)):
+                break
+            run.append(d)
         return run
 
     def distribute_power(self, setpoint: int, order: list[DistributionDevice]) -> None:
