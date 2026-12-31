@@ -66,7 +66,7 @@ METER_AGE_KEEP = 0.99  # share of the counted jumps kept per measured meter valu
 METER_DAYS = 3  # days the line of the meter is averaged over
 METER_BIN_S = 300  # s per measured age in a day
 METER_MIN_BINS = 20  # ages a day needs to count
-METER_SHIFT = 0.85  # the meter shifts when the line leaves less than this share of the deviation of a fixed age; a fixed one left over 1.1 in 160 made up days
+METER_SHIFT = 0.85  # the meter shifts when the line leaves less than this share of the deviation of a fixed age; a fixed one left over 0.92 of it in made up days, with a restless house and a meter that reports every 10 s
 METER_HOLD = 100  # W per s the learned place on the line counts until the batteries move
 METER_PHASES = np.arange(25) / 25  # places on the line
 METER_LINES = [x.ravel() for x in np.meshgrid(np.arange(10, 61) / 100, np.arange(9, 17) / 10, METER_PHASES, indexing="ij")]  # per candidate line the s it climbs per hour, the s it falls back and its place at the end of the day
@@ -813,14 +813,23 @@ class Distribution(EntityDevice):
         grid = np.arange(start - 60, end, 0.1)
         total = np.cumsum(sum((d.power_history(points, grid) for d, points in sent.items()), np.zeros(len(grid))))
         times = np.unique([t for points, _ in meter for t, _ in points if t >= start])
-        times = times[np.diff(times, prepend=0) > 0.5]
-        p1 = sum(factor * np.array([w for _, w in points])[np.maximum(0, np.searchsorted([t for t, _ in points], times + 0.1, "right") - 1)] for points, factor in meter if points) if len(times) else times
+        times = times[np.diff(times, prepend=0) > PAIR_S]
+        if len(times) < METER_MIN_BINS:
+            return None
 
-        # the house demand per age, only where a battery moved in the last 5 s
+        # a meter reports on its own fixed interval, the time seen most between two values; the recorder leaves out a value that stayed the same, so those moments are filled in
+        gaps = np.diff(times)
+        interval = max(1, np.bincount(np.rint(gaps * 10).astype(int)).argmax()) / 10
+        number = np.concatenate([[0], np.cumsum(np.maximum(1, np.rint(gaps / interval)))])
+        times = np.interp(np.arange(number[-1] + 1), number, times)
+        p1 = sum(factor * np.array([w for _, w in points])[np.maximum(0, np.searchsorted([t for t, _ in points], times + PAIR_S, "right") - 1)] for points, factor in meter if points)
+
+        # the house demand per age, only where a battery moved in the 5 s before the interval or in it
         ends = np.clip(np.searchsorted(grid, times[:, None] - METER_AGES), 11, len(grid)) - 1
         jumps = np.minimum(np.abs(np.diff(p1[:, None] + (total[ends] - total[ends - 10]) / 10, axis=0)), 300)
-        seen = np.clip(np.searchsorted(grid, times[1:]), 60, len(grid) - 1)
-        moved = (np.ptp([total[seen - i] - total[seen - i - 1] for i in range(0, 50, 5)], axis=0) > 50) & (np.diff(times) < 1.6)
+        back = range(0, 50 + int(interval * 10), 5)
+        seen = np.clip(np.searchsorted(grid, times[1:]), back[-1] + 1, len(grid) - 1)
+        moved = np.ptp([total[seen - i] - total[seen - i - 1] for i in back], axis=0) > 50
         bins, index, count = np.unique(times[1:][moved] // METER_BIN_S, return_inverse=True, return_counts=True)
         if (count >= 5).sum() < METER_MIN_BINS:
             return None

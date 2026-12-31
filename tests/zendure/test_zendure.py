@@ -1728,9 +1728,9 @@ def test_the_fleet_measures_how_old_the_meter_value_is(monkeypatch) -> None:
         assert with_age < 16 and with_age < without, (name, with_age, without)
 
 
-@pytest.mark.parametrize("shifts", [True, False])
-def test_the_line_of_the_meter_is_learned_from_the_recorder(shifts: bool, monkeypatch) -> None:
-    # three days of setpoints with a gap of 6 hours in each, and a meter that is a fixed 0.4 s old or climbs 0.3 s per hour and falls back 1.1 s; on the calculated power that is 1 s more
+@pytest.mark.parametrize("shifts, interval", [(True, 1), (False, 0.4), (False, 1), (False, 2), (False, 10)])
+def test_the_line_of_the_meter_is_learned_from_the_recorder(shifts: bool, interval: float, monkeypatch) -> None:
+    # whatever the interval of the meter: three days of setpoints with a gap of 6 hours in each, and a meter that is a fixed 0.4 s old or climbs 0.3 s per hour and falls back 1.1 s; on the calculated power that is 1 s more
     async def scenario() -> None:
         end, rng = 1798700000.0, np.random.default_rng(1)
         start = end - 3 * 86400
@@ -1745,7 +1745,7 @@ def test_the_line_of_the_meter_is_learned_from_the_recorder(shifts: bool, monkey
         sent = [(at + 15 * i, float(rng.integers(300, 1500))) for at in bursts for i in range(8)]
         grid = np.arange(start - 60, end, zendure_module.LINE_STEP_S)
         total = np.cumsum(d.power_history(sent, grid))
-        times = np.concatenate([np.arange(at, at + 150) for at in bursts])
+        times = np.concatenate([np.arange(at, at + 150, interval) for at in bursts])
         shown = np.searchsorted(grid, times - age(times)) - 1
         meter = list(zip(times, 2000 + rng.normal(0, 20, len(times)) - (total[shown] - total[shown - 10]) / 10))
 
