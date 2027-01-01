@@ -164,12 +164,3 @@ def playground_clock(request, monkeypatch):
     monkeypatch.setattr(time, "time", NOW.timestamp)
     monkeypatch.setattr(_dt, "now", lambda: NOW)
     monkeypatch.setattr(_dt, "utcnow", lambda: NOW)
-
-
-@pytest.fixture(autouse=True)
-def no_price_history(monkeypatch) -> None:
-    # the recorder holds no price statistics in a test, unless the test puts lows in the fleet entry itself
-    async def job(func, *args):
-        return {}
-
-    monkeypatch.setattr("custom_components.zenmaster.solver.battery.get_instance", lambda hass: types.SimpleNamespace(async_add_executor_job=job))
