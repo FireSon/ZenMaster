@@ -93,6 +93,7 @@ class _House(SolverEntry):
         lp.solar.data[12:], lp.price_buy.data[12:], lp.price_sell.data[12:] = self.solar, self.buy, self.sell
         self.sun.upper[:], self.grid_buy.costs[:], self.grid_sell.costs[:] = self.solar, (self.buy + self.weight) * 0.25, -self.sell * 0.25
         for unit in self.units:
+            unit.size()
             unit.prerun(96, {}, 0.0, float(self.sell.mean()))
             unit.probe.upper[:] = 0.0
 

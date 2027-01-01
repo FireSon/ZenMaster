@@ -41,6 +41,7 @@ class _Fleet(SolverEntry):
 
     async def entry_prerun(self, lp: LpSolver, now: datetime) -> None:
         self.buy.costs[:] = np.where(np.arange(lp.horizon) < 40, 0.10, 1.00) * 0.25
+        self.unit.size()
         self.unit.prerun(lp.horizon, {}, 0.0, 0.50)
         self.unit.probe.upper[:] = 0.0  # no probe in this plan: it would be sun that is not there
 

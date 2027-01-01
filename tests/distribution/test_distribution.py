@@ -15,7 +15,7 @@ from custom_components.zenmaster.device import DeviceState, DistributionDevice, 
 from custom_components.zenmaster.distribution import Distribution
 from custom_components.zenmaster.number import HaNumber
 from custom_components.zenmaster.select import HaSelect
-from custom_components.zenmaster.solver.battery import DistributionEntry
+from custom_components.zenmaster.solver.battery import AC_IN, DistributionEntry
 from custom_components.zenmaster.solver.solver import LpSolver, SolverEntry
 from custom_components.zenmaster.switch import HaSwitch
 from custom_components.zenmaster.sensor import HaSensor
@@ -745,9 +745,9 @@ def test_the_probe_is_sold_when_the_pack_fills_up_anyway() -> None:
 
 
 def test_a_full_pack_without_a_use_sells_the_probe() -> None:
-    # full, no house load, a kWh in the pack is only worth what selling it at the end brings: the probe goes out and the packs stay off
+    # full, no house load, a kWh in the pack is only worth the 15 cent a refill after the horizon costs: the probe goes out and the packs stay off
     dist = make_distribution([FakeDevice("d1", 100.0)])
-    _solve(dist, [0.30] * 96, [0.15] * 192, solar=[0.1] * 4 + [0.0] * 92)
+    _solve(dist, [0.30] * 96 + [0.15 * AC_IN] * 96, [0.15] * 192, solar=[0.1] * 4 + [0.0] * 92)
     assert dist.solver_entry._probe_store.dest.data[12] == pytest.approx(0.0, abs=1e-6)
     assert dist.solver_entry._plan_direction() is DistributionMode.OFF
 
@@ -777,7 +777,7 @@ def test_own_panels_charge_their_own_battery() -> None:
     own, other = FakeDevice("own", 10.0, kwh=4.0), FakeDevice("other", 10.0, kwh=4.0)
     own.entities["solar"] = SimpleNamespace(entity_id="sensor.own_solar")
     dist = make_distribution([own, other])
-    _solve(dist, [1.0] * 96, [0.0] * 96 + [0.30] * 96, meters={"sensor.own_solar": np.array([1.0] * 8 + [0.0] * 88)})
+    _solve(dist, [1.0] * 96 + [0.30 * AC_IN] * 96, [0.0] * 192, meters={"sensor.own_solar": np.array([1.0] * 8 + [0.0] * 88)})
     assert sum(_series(_unit(dist, own).dc_in)) == pytest.approx(8.0, abs=1e-6)
     assert sum(_series(_unit(dist, other).charge)) == pytest.approx(0.0, abs=1e-6)
 
@@ -788,7 +788,7 @@ def test_charging_stays_under_the_limit_of_its_phase() -> None:
     pack.power_phase = Phase.l1
     dist = make_distribution([pack])
     dist.max_kw = 3.0
-    _solve(dist, [0.05] * 96, [0.0] * 96 + [0.50] * 96)
+    _solve(dist, [0.05] * 96 + [0.50 * AC_IN] * 96, [0.0] * 192)
     assert 0.99 <= max(_series(_unit(dist, pack).charge)) <= 1.0 + 1e-6
 
 
@@ -1065,7 +1065,7 @@ def _due(days: int) -> FakeDevice:
     return d
 
 
-FLAT = ([0.40] * 40 + [0.38] * 8 + [0.40] * 48, [0.0] * 96 + [0.40] * 96)  # buy with two hours 2 cent cheaper, a kWh in store worth 40 cent: a charge loses 5 cent per kWh
+FLAT = ([0.40] * 40 + [0.38] * 8 + [0.40] * 48 + [0.40 * AC_IN] * 96, [0.0] * 192)  # buy with two hours 2 cent cheaper, a kWh in store worth 40 cent: a charge loses 5 cent per kWh
 
 
 def test_the_first_day_does_not_charge_at_a_flat_price() -> None:
@@ -1092,7 +1092,7 @@ def test_a_due_battery_fills_up_and_no_further() -> None:
     # buying at 30 for a kWh worth 33 cent at the end only pays with the discount; the pack takes in the 2 kWh up to 100 % and no more
     due = _due(7)
     dist = make_distribution([due])
-    _solve(dist, [0.30] * 96, [0.33] * 192)
+    _solve(dist, [0.30] * 96 + [0.33 * AC_IN] * 96, [0.33] * 192)
     assert sum(_series(_unit(dist, due).charge)) * 0.25 * dist.solver_entry.ac_in == pytest.approx(2.0, abs=1e-6)
 
 
@@ -1106,11 +1106,11 @@ def test_a_kwh_that_is_discharged_again_earns_no_discount() -> None:
 
 
 def test_a_battery_out_of_the_fleet_is_out_of_the_plan() -> None:
-    # charging at 5 cent to sell at 50 pays, but a device that left the fleet (calibrating, or an ACE) has no capacity in the plan
+    # charging at 5 cent for a kWh worth 50 at the end pays, but a device that left the fleet (calibrating, or an ACE) has no capacity in the plan
     out = FakeDevice("out", 50.0, power=2400, kwh=4.0)
     out.allow_control = False
     dist = make_distribution([out])
-    _solve(dist, [0.05] * 96, [0.0] * 96 + [0.50] * 96)
+    _solve(dist, [0.05] * 96 + [0.50 * AC_IN] * 96, [0.0] * 192)
     u = _unit(dist, out)
     assert sum(_series(u.charge)) + sum(_series(u.discharge)) == pytest.approx(0.0, abs=1e-6)
 
