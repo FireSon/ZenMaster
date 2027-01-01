@@ -458,7 +458,7 @@ class DistributionEntry(SolverEntry):
         # a battery with a consumer on its socket keeps its own plan
         units = [u for u in self._units if u.cap and not u.device.off_grid_consumer]
         soc = {u: float(u.soc.dest.data[12]) for u in units}
-        run = [u for u in units if u.device.power_actual]
+        run = {u: 1 if u.device.power_actual > 0 else -1 for u in units if u.device.power_actual}  # who runs, and which way: only that way it is ahead in the order
         for t in range(lp.horizon):
             k = 12 + t
             for u in units:
@@ -472,8 +472,8 @@ class DistributionEntry(SolverEntry):
                 traded = (self.grid_buy if way < 0 else self.grid_sell).dest.data[k] > EPS_KW
                 # trading with the grid gives every battery its own setpoint, the plan's; else those that distribute_power lets run at this demand
                 weight, least = {u: self._weight(u, way, soc[u]) for u in units}, {u: Distribution.floor(u.device, way < 0) / 1000 for u in units}
-                order = sorted((u for u in units if cap[u] > EPS_KW), key=lambda u: self._price(u, way, self._percent(u, soc[u])) - (STAY_EUR if u in run else 0.0))
-                run = [u for u in units if planned[way][u] > EPS_KW] if traded else Distribution.together(need, order, cap, weight, least)
+                order = sorted((u for u in units if cap[u] > EPS_KW), key=lambda u: self._price(u, way, self._percent(u, soc[u])) - (STAY_EUR if run.get(u) == way else 0.0))
+                run = dict.fromkeys([u for u in units if planned[way][u] > EPS_KW] if traded else Distribution.together(need, order, cap, weight, least), way)
                 share = {u: min(planned[way][u], cap[u]) for u in run} if traded else {}
                 # over the running ones, and over all where those cannot carry it
                 for group in (run, units):
