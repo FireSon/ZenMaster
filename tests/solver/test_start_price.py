@@ -2,7 +2,10 @@
 
 import asyncio
 
-from custom_components.zenmaster.solver.battery import DistributionEntry
+import pytest
+
+from custom_components.zenmaster.solver.battery import AC_IN, DistributionEntry
+from tests.distribution.test_distribution import FakeDevice, _series, _solve, _unit, make_distribution
 from tests.playground.live import live_set
 
 
@@ -25,3 +28,12 @@ def test_stock_that_cost_more_than_any_price_stays_in() -> None:
 def test_stock_that_cost_less_than_the_prices_ahead_is_used() -> None:
     start, least = _plan(0.05)
     assert least < start
+
+
+def test_stock_that_cost_less_than_a_refill_is_not_swapped_for_one() -> None:
+    # 25 cent all day with a refill at 24 and a kWh in store worth 30: a discharge saves 25 and its refill costs 24 over the charge loss, so a swap only pays the wear and the stock stays in
+    battery = FakeDevice("a", 50.0, power=2400, kwh=10.0)
+    dist = make_distribution([battery])
+    dist.solver_entry.stock, dist.solver_entry.basis = 4.0, 0.05
+    _solve(dist, [0.25] * 40 + [0.24] * 16 + [0.25] * 40 + [0.30 * AC_IN] * 96, [0.0] * 192, load=[0.5] * 96)
+    assert sum(_series(_unit(dist, battery).discharge)) == pytest.approx(0.0, abs=1e-6)
