@@ -841,6 +841,16 @@ def test_the_bars_start_with_the_first_in_the_order() -> None:
     assert a == 0.0 and b > 0.9
 
 
+def test_a_battery_that_runs_the_other_way_is_not_ahead_in_the_bars() -> None:
+    # nearly equal, and the emptier one charges now: running the other way gives no lead, so the fuller one carries the 300 W alone
+    charges, fuller = FakeDevice("charges", 60.0), FakeDevice("fuller", 60.3)
+    charges.power_actual = -900
+    dist = make_distribution([charges, fuller])
+    _solve(dist, [0.60] * 96, [0.0] * 192, load=[0.3] * 4 + [0.0] * 92)
+    a, b = _bars(dist, [charges, fuller], 0)
+    assert a == 0.0 and b > 0.25
+
+
 @pytest.mark.parametrize("peak", [0, 2600])
 @pytest.mark.parametrize("load", [600, 1000, 2200])
 @pytest.mark.parametrize("socs", [(71, 63, 48, 14), (88, 25, 20, 15), (61, 60.5, 60, 59.5)])
