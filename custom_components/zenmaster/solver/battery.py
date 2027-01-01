@@ -75,9 +75,15 @@ class BatteryUnit:
         lp.row_quarter({self.dc_in: 1.0, self.dc_out: 1.0}, hi=lambda t: self.solar[t], label=("own_solar", key, 4.0, "EUR/kWh"))
         lp.row_quarter({self.discharge: 1.0, self.dc_out: 1.0}, hi=lambda t: self.out_max, label=("inverter", key, 4.0, "EUR/kWh"))
 
-    def prerun(self, h: int, meters: dict[str, np.ndarray], wear_mean: float, terminal: float, basis: float | None = None) -> None:
+    def size(self) -> None:
+        # its SoC window and what it takes in over AC, before the plan values the end SoC with them
         x = self.device
         self.cap = x.kwh * (x.soc_max - x.soc_min) / 100 if x.state > DeviceState.OFFLINE and x.allow_control else 0.0
+        if self.cap:
+            self.in_max = abs(x.power_profile[True].power) / 1000.0
+
+    def prerun(self, h: int, meters: dict[str, np.ndarray], wear_mean: float, terminal: float, basis: float | None = None) -> None:
+        x = self.device
         if self.gain != (gain := 0.25 / self.cap if self.cap else 0.0):
             self.gain = gain
             self.rebuild()
@@ -94,7 +100,6 @@ class BatteryUnit:
 
         # its own limits, the last flow slot pinned to 0 because it is not SoC-coupled
         self.out_max = abs(x.power_profile[False].power) / 1000.0
-        self.in_max = abs(x.power_profile[True].power) / 1000.0
         self.charge.upper[0:h] = self.probe.upper[0:h] = self.in_max
         self.discharge.upper[0:h] = self.out_max
         self.dc_in.upper[0:h] = self.dc_out.upper[0:h] = self.solar
@@ -114,7 +119,7 @@ class BatteryUnit:
             self.rebuild()
         self.top.upper[0:h] = max(1.0, start) - self.level
         self.top.lower[0] = self.top.upper[0] = max(0.0, start - self.level)
-        # realizable terminal value = sell price (prevents buy-to-hoard); due for a calibration, a kWh still in the pack at the end is worth a discount more, one that is discharged again earns none
+        # terminal value = what a refill after the horizon costs on the buy side; due for a calibration, a kWh still in the pack at the end is worth a discount more, one that is discharged again earns none
         self.soc.costs[h - 1] = -self.cap * (terminal + CALIBRATE_EUR * x.calibrate())
         # the start price (Jan, 2026-12-27): what the pack starts with is worth what it cost while it stays in, never the sell price, so it leaves where the price avoided beats that plus the wear
         self.held.upper[0:h] = start
@@ -299,11 +304,13 @@ class DistributionEntry(SolverEntry):
         meters = lp.globals.get("solar_meters", {})
         active = [x.wear for x in d.devices if x.kwh and x.state > DeviceState.OFFLINE]  # only the packs in the plan: an offline one or one without a pack would pull the mean down
         wear_mean = sum(active) / len(active) if active else 0.0
-        # terminal value of the end SoC: without export it only avoids buying, so it is worth the cheapest block we could refill it at on the buy side over the 48h after the horizon, per kWh of SoC so divided by the charge loss
-        cap, power = sum(u.cap for u in self._units), sum(u.in_max for u in self._units)
-        steps = max(16, int(np.ceil(cap / power / 0.25))) if power else 16  # the recharge block is at least the time to refill the fleet, floor 4h
-        buy = lp.price_buy.data[12 + h : 12 + h + h + steps]
-        terminal = min(float(buy[s : s + steps].mean()) for s in range(h)) / self.ac_in
+        # terminal value of the end SoC: it avoids buying, with export on as well since a refill costs the buy price, so it is worth the cheapest block we could refill it at on the buy side within the day after the horizon, further out the price is too uncertain, per kWh of SoC so divided by the charge loss
+        for u in self._units:
+            u.size()
+        cap, power = sum(u.cap for u in self._units), sum(u.in_max for u in self._units if u.cap)
+        steps = max(16, int(np.ceil(cap / self.ac_in / power / 0.25))) if power else 16  # the recharge block is at least the time to refill the fleet over AC, floor 4h
+        buy = lp.price_buy.data[12 + h : 12 + h + DAY]
+        terminal = min(float(buy[s : s + steps].mean()) for s in range(max(1, DAY - steps + 1))) / self.ac_in
         # the planned power of the consumer on each battery's off-grid socket, read when the LP is solved, after every consumer placed itself
         series = {sd.id: sd.data for sd in lp._data}
         for u in self._units:

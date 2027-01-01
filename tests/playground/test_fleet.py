@@ -1,4 +1,5 @@
 import asyncio
+import math
 
 import pytest
 
@@ -89,12 +90,15 @@ def test_no_battery_moves_without_packs() -> None:
 
 
 def test_the_cost_has_the_stock() -> None:
-    # the stock beside the cost is what the packs hold more at the end, per kWh of their window, at the mean sell price after the horizon; the live plan has none
+    # the stock beside the cost is what the packs hold more at the end, per kWh of their window, at the cheapest block of buy prices in the day after the horizon that refills the fleet, over the charge loss; the live plan has none
     live, entries, now, hass = live_set()
     plan, h = asyncio.run(solve(live, entries, now)), live.horizon
     series = by_id(plan)
-    terminal = sum(series["price_sell"][12 + h:12 + h + 16]) / 16
-    stock = sum((series[f"{battery.device_id}_soc"][11 + h] - series[f"{battery.device_id}_soc"][12]) * battery.kwh * (battery.soc_max - battery.soc_min) / 100 * terminal for battery in entries[3].distribution.devices)
+    batteries = entries[3].distribution.devices
+    steps = max(16, math.ceil(sum(battery.kwh * (battery.soc_max - battery.soc_min) / 100 for battery in batteries) / entries[3].ac_in / sum(abs(battery.power_profile[True].power) / 1000 for battery in batteries) / 0.25))
+    buy = series["price_buy"][12 + h:12 + h + 96]
+    terminal = min(sum(buy[s:s + steps]) / steps for s in range(96 - steps + 1)) / entries[3].ac_in
+    stock = sum((series[f"{battery.device_id}_soc"][11 + h] - series[f"{battery.device_id}_soc"][12]) * battery.kwh * (battery.soc_max - battery.soc_min) / 100 * terminal for battery in batteries)
     assert next(item for item in plan["explain"]["summary"] if item["code"] == "cost")["v"]["stock"] == round(stock, 2)
     assert "stock" not in next(item for item in live.plan()["explain"]["summary"] if item["code"] == "cost")["v"]
 
