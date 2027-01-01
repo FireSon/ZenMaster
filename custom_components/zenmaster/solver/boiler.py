@@ -428,9 +428,14 @@ class BoilerElectric(Heating):
                 self.block_at = (quarter + start) * 900.0
                 lp.phase_add(self.phase, [0.0] * start + [-kw for kw in flat], start, start + len(flat))  # taken back out: what it is expected to draw follows below
 
+        # no block today, as where the phase has no room for one: its own thermostat has it until one is placed
+        if self.block_at < midnight.timestamp():
+            self.status = EntryStatus.none
+            return
+
         # on in the block; what it is expected to draw there goes into the plan: the kWh of a day from the start on
         first = int(self.block_at) // 900 - quarter
-        self._on = self.block_at >= midnight.timestamp() and first <= 0 < first + block
+        self._on = first <= 0 < first + block
         self.status = EntryStatus.running if self._on else EntryStatus.planned if first > 0 else EntryStatus.none
         for step in range(max(0, -first), min(block, rest - first)) if self._on or first > 0 else ():
             self.data.data[12 + first + step] = max(_UNKNOWN_KW, min(self.kw, self.kwh * 4 - self.kw * step))

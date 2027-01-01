@@ -191,6 +191,28 @@ def test_a_full_phase_moves_the_block() -> None:
     assert b.block_at == now.timestamp(), "the cheap hours are full, so the first of the rest"
 
 
+def test_a_day_without_room_for_the_block_leaves_it_to_its_own_thermostat() -> None:
+    # every quarter of the day is full: no block is placed, and the plug is not held off while waiting for one
+    b = _boiler(1.0)
+    b.kw, b.kwh, b.hass.state = 2.0, 2.0, "off"
+    lp = LpSolver(track=lambda *a, **k: None, horizon=96)
+    lp.hass = None
+
+    class _Full(_Prices):
+        async def entry_prerun(self, lp, now) -> None:
+            await super().entry_prerun(lp, now)
+            for load in lp.loads[0]:
+                load[:] = 5.6
+
+    now = datetime(2026, 8, 30, tzinfo=AMS)
+    lp.init([_Grid([0.1] * 96), _Full([NIGHT(now + timedelta(minutes=15 * i)) for i in range(672)]), b])
+    asyncio.run(lp.run(now))
+    entry_apply = b.entry_apply(lp)
+    with pytest.raises(StopIteration):
+        entry_apply.send(None)
+    assert b._on is None and b.block_at < now.timestamp() and b.hass.calls == ["turn_on"]
+
+
 def test_without_a_switch_it_is_only_planned() -> None:
     b = _boiler()
     b.boiler_switch, b._temp0 = "", 50.0
