@@ -299,7 +299,11 @@ class DistributionEntry(SolverEntry):
         meters = lp.globals.get("solar_meters", {})
         active = [x.wear for x in d.devices if x.kwh and x.state > DeviceState.OFFLINE]  # only the packs in the plan: an offline one or one without a pack would pull the mean down
         wear_mean = sum(active) / len(active) if active else 0.0
-        terminal = float(np.mean(lp.price_sell.data[12 + h : 12 + h + 16]))
+        # terminal value of the end SoC: without export it only avoids buying, so it is worth the cheapest block we could refill it at on the buy side over the 48h after the horizon, per kWh of SoC so divided by the charge loss
+        cap, power = sum(u.cap for u in self._units), sum(u.in_max for u in self._units)
+        steps = max(16, int(np.ceil(cap / power / 0.25))) if power else 16  # the recharge block is at least the time to refill the fleet, floor 4h
+        buy = lp.price_buy.data[12 + h : 12 + h + h + steps]
+        terminal = min(float(buy[s : s + steps].mean()) for s in range(h)) / self.ac_in
         # the planned power of the consumer on each battery's off-grid socket, read when the LP is solved, after every consumer placed itself
         series = {sd.id: sd.data for sd in lp._data}
         for u in self._units:
