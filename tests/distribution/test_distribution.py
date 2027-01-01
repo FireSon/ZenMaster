@@ -565,6 +565,16 @@ def test_the_stock_is_what_the_packs_hold_and_the_price_what_went_in() -> None:
     assert walk(4.0, 0.10, 2.0, 0.0, 2.0, 0.0, 0.25, 0.11)[0] == pytest.approx(6.0)
 
 
+def test_a_battery_that_leaves_the_count_is_no_charge_loss() -> None:
+    # 30 kWh at 20 cent, 1 kWh charged at 25 cent while a battery drops out and the packs count 15 kWh: at most the charge itself is lost, so the money of 31 kWh lies on 30
+    walk = make_distribution([]).solver_entry._walk
+    stock, basis, _ = walk(30.0, 0.20, 1.0, 0.0, 1.0, 0.0, 0.25, 0.10, 15.0)
+    assert (stock, basis) == pytest.approx((15.0, (30.0 * 0.20 + 0.25) / 30.0))
+    # it comes back while 1 kWh is charged: what the packs hold more than the stock is no gain
+    stock, basis, _ = walk(15.0, 0.20, 1.0, 0.0, 1.0, 0.0, 0.25, 0.10, 30.0)
+    assert (stock, basis) == pytest.approx((30.0, (15.0 * 0.20 + 0.25) / 16.0))
+
+
 def test_a_phase_over_its_limit_is_held_under_it_by_its_own_devices() -> None:
     # 18-09: four empty packs on L1 charge along with the rest of the fleet while the house already draws 2000 W on L1.
     # The guard has to cut the L1 charging to what the phase leaves under 17 kW / 3 and keep it there; the packs are

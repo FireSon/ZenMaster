@@ -222,10 +222,10 @@ class DistributionEntry(SolverEntry):
         if discharge > 0:
             saving = (discharge - discharge_grid) * (buy - basis) + discharge_grid * (sell - basis)
             stock = max(0.0, stock - discharge)
-        # the stock is what the packs hold, the price what went in (Jan, 2026-12-27): what a charge lost goes into the price, any other loss leaves it
+        # the stock is what the packs hold, the price what went in (Jan, 2026-12-27): what a charge lost goes into the price, any other loss leaves it; a charge loses no more than itself and gains nothing, so a battery that leaves the count or comes back into it does not move the price
         if stored is not None:
-            if charge > 0 and stored > 0:
-                basis *= stock / stored
+            if charge > 0 and stored > 0 and stock > 0:
+                basis *= stock / (stock - min(max(stock - stored, 0.0), charge))
             stock = max(stored, 0.0)
         return stock, basis, saving
 
