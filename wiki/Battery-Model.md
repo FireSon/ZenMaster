@@ -130,7 +130,7 @@ ZenMaster treats the energy in the fleet as stock with a **weighted average cost
 
 - A charge adds kWh at the price of that quarter: grid energy at the buy price, own solar at the sell price (the export income given up). The average cost of the stock is updated. What a pack's own panels bring beyond what its inverter delivers in that quarter is such a charge of solar.
 - A discharge saves the difference between the price it avoids and the average cost: the buy price for what the house uses, the sell price for what goes to the grid.
-- After every quarter the stock is the content the packs measure (`available_kwh`), so it is never more than the fleet can hold. What a charge lost on the way in goes into the average cost: the money stays, the kWh are fewer. A discharge or a quarter at rest leaves the average cost as it is.
+- After every quarter the stock is the content the packs measure (`available_kwh`), so it is never more than the fleet can hold. What a charge lost on the way in goes into the average cost: the money stays, the kWh are fewer. That loss is never more than the charge of that quarter, so a battery that leaves the count or comes back into it does not move the average cost. A discharge or a quarter at rest leaves the average cost as it is.
 - A stored stock above the fleet's capacity is dropped: it starts again at the measured content, at the price the cost log has for it.
 
 ```
