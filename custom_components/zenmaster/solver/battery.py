@@ -121,10 +121,10 @@ class BatteryUnit:
         self.top.lower[0] = self.top.upper[0] = max(0.0, start - self.level)
         # terminal value = what a refill after the horizon costs on the buy side; due for a calibration, a kWh still in the pack at the end is worth a discount more, one that is discharged again earns none
         self.soc.costs[h - 1] = -self.cap * (terminal + CALIBRATE_EUR * x.calibrate())
-        # the start price (Jan, 2026-12-27): what the pack starts with is worth what it cost while it stays in, never the sell price, so it leaves where the price avoided beats that plus the wear
+        # the start price (Jan, 2026-12-27): what the pack starts with is worth what it cost while it stays in, never the sell price, so it leaves where the price avoided beats that plus the wear; never less than fresh stock, or the plan swaps it for a refill and only pays the wear
         self.held.upper[0:h] = start
         self.held.lower[0] = start
-        self.held.costs[h - 1] = -self.cap * (basis - terminal) if basis is not None else 0.0
+        self.held.costs[h - 1] = -self.cap * max(0.0, basis - terminal) if basis is not None else 0.0
 
         # a pack that has worked more than the fleet's average costs more per kWh, one that worked less costs less, so the plan turns to it later; the average stays WEAR_EUR
         self.discharge.costs[0:h] = WEAR_EUR * (1 + WEAR_BIAS * (x.wear / wear_mean - 1) if wear_mean else 1) * 0.25
