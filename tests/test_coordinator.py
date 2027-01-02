@@ -204,6 +204,15 @@ def test_track_p1_skips_the_capacity_tariff_entities(monkeypatch) -> None:
     assert [e for e, _, _ in calls] == ["sensor.p1_digital_meter_power"]
 
 
+def test_track_p1_skips_the_secondary_clamp(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Anker's Smart Meter Gen 2 has a second clamp that measures something else than the grid; on a phase next to the main clamp it counts that phase twice
+    keys = ("total_active_power", *(f"phase_{n}_active_power" for n in "123"))
+    entities = [power_entity(f"sensor.meter_{ct}_{key}", platform="anker_solix_official", uid=f"01abc_{ct}_{key}") for ct in ("primary", "secondary") for key in keys]
+    coord, _ = make_coordinator(monkeypatch, entities)
+    coord._track_p1("device")
+    assert coord.p1_slots == {"total": [("sensor.meter_primary_total_active_power", 1)], **{f"l{n}": [(f"sensor.meter_primary_phase_{n}_active_power", 1)] for n in "123"}}
+
+
 def test_track_p1_skips_the_statistics_entities(monkeypatch: pytest.MonkeyPatch) -> None:
     # Tibber's average, minimum and maximum, DSMR's threshold and HomeWizard's battery group are no grid readings
     keys = ("power", "average_power", "min_power", "max_power", "actual_threshold_electricity", "battery_group_power")
