@@ -5,6 +5,7 @@ import importlib
 import logging
 import sys
 import types
+from datetime import datetime, timezone
 
 import homeassistant.components.websocket_api as websocket_api
 import homeassistant.core
@@ -45,6 +46,32 @@ async def add(coord, kind: str, data: dict) -> dict:
 
 def _devices(entry) -> list:
     return [s for s in entry.subentries.values() if s.subentry_type != "energy_manager"]  # the coordinator files its own manager subentry
+
+
+def test_solar_history_converts_panel_power_units_to_watts() -> None:
+    start = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    daily = {
+        "sensor.pv_kw": [{"start": start, "mean": 0.5}],
+        "sensor.pv_w": [{"start": start, "mean": 500.0}],
+    }
+    ids = {
+        "discharge_power_aggr": None,
+        "charge_power_aggr": None,
+        "grid_import_aggr": None,
+        "grid_export_aggr": None,
+        "savings_today": None,
+    }
+
+    days = websocket._history_days(
+        daily,
+        {},
+        ids,
+        {"sensor.pv_kw": 1000.0, "sensor.pv_w": 1.0},
+        {},
+        {},
+    )
+
+    assert days[0]["solar"] == 24.0
 
 
 def test_a_marstek_is_added_by_its_ip_once() -> None:
