@@ -249,6 +249,34 @@ def test_the_pairing_screen_hears_whether_the_device_arrived(monkeypatch) -> Non
     asyncio.run(scenario())
 
 
+def test_the_pairing_screen_hears_whether_a_configured_broker_lets_the_device_in(monkeypatch) -> None:
+    # before the browser's Bluetooth sends the network: tested or not, or the step the broker stopped at as the error's code
+    monkeypatch.setattr(websocket, "HomeAssistantError", ProvisionError)
+
+    async def scenario() -> None:
+        async def let_in(device_id):
+            asked.append(device_id)
+            return True
+
+        async def stopped(device_id):
+            err = ProvisionError("SF800: broker 10.0.0.5 refuses the login of the device")
+            err.key = "login"
+            raise err
+
+        asked: list = []
+        device = types.SimpleNamespace(broker_login=let_in)
+        hass = types.SimpleNamespace(data={DOMAIN: {"entry": types.SimpleNamespace(distribution=None, drivers={"zendure": types.SimpleNamespace(devices={"AB3CD9": device})})}})
+        connection = Connection()
+        await websocket.ws_zendure_login(hass, connection, {"id": 1, "sn": "AB3CD9", "device_id": "simdev"})
+        device.broker_login = stopped
+        for sn in ("AB3CD9", "unknown"):
+            await websocket.ws_zendure_login(hass, connection, {"id": 1, "sn": sn, "device_id": "simdev"})
+        assert asked == ["simdev"]
+        assert connection.results == [{"ok": True, "tested": True}, {"error": "login", "message": "SF800: broker 10.0.0.5 refuses the login of the device"}, {"error": "not_found", "message": "zendure"}]
+
+    asyncio.run(scenario())
+
+
 def test_the_firmware_check_button_fetches_the_list_now(monkeypatch) -> None:
     # without an account nothing is asked; a check answers with its time, a refused login with its reason
     asked: list = []

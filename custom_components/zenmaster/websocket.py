@@ -382,9 +382,26 @@ async def ws_zendure_arrived(hass, connection, msg):
     try:
         await device.arrived()
     except HomeAssistantError as err:
-        connection.send_error(msg["id"], "failed", str(err))
+        connection.send_error(msg["id"], getattr(err, "key", "failed"), str(err))
         return
     connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/zendure_login", vol.Required("sn"): str, vol.Required("device_id"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_zendure_login(hass, connection, msg):
+    # the pairing screen read the device id over the browser's Bluetooth: a configured broker is asked whether it lets that device in, before the network goes out
+    coord = _coordinator(hass)
+    if coord is None or (driver := coord.drivers.get("zendure")) is None or (device := driver.devices.get(msg["sn"])) is None:
+        connection.send_error(msg["id"], "not_found", "zendure")
+        return
+    try:
+        tested = await device.broker_login(msg["device_id"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], getattr(err, "key", "failed"), str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True, "tested": tested})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/zendure_provision", vol.Required("sn"): str, vol.Required("ssid"): str, vol.Required("password"): str})
@@ -408,7 +425,7 @@ async def ws_zendure_provision(hass, connection, msg):
     try:
         await device.provision(msg["ssid"], msg["password"], step)
     except HomeAssistantError as err:
-        connection.send_error(msg["id"], "failed", str(err))
+        connection.send_error(msg["id"], getattr(err, "key", "failed"), str(err))
         return
     connection.send_result(msg["id"], {"ok": True})
 
@@ -592,5 +609,5 @@ def async_register_ws(hass: HomeAssistant) -> None:
     if hass.data.get(f"{DOMAIN}_ws"):
         return
     hass.data[f"{DOMAIN}_ws"] = True
-    for handler in (ws_get_log, ws_get_schema, ws_get_plan, ws_play, ws_get_history, ws_get_day, ws_price_auth, ws_consumer_action, ws_zendure_provision, ws_save_schema, ws_subentry_add, ws_subentry_update, ws_subentry_delete, ws_subscribe_plan, ws_zendure_pair, ws_zendure_arrived, ws_firmware_check):
+    for handler in (ws_get_log, ws_get_schema, ws_get_plan, ws_play, ws_get_history, ws_get_day, ws_price_auth, ws_consumer_action, ws_zendure_provision, ws_zendure_login, ws_save_schema, ws_subentry_add, ws_subentry_update, ws_subentry_delete, ws_subscribe_plan, ws_zendure_pair, ws_zendure_arrived, ws_firmware_check):
         websocket_api.async_register_command(hass, handler)
