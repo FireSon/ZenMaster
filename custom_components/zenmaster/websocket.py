@@ -427,6 +427,7 @@ async def ws_get_history(hass, connection, msg):
     ids = {key: getattr(dist.entities.get(key), "entity_id", None) for key in
            ("discharge_power_aggr", "charge_power_aggr", "grid_import_aggr", "grid_export_aggr", "savings_today")}
     panels = {p.power_entity for p in coord.forecast.solar_panels if p.power_entity}
+    panel_factors = {entity: watt_factor(hass.states.get(entity)) for entity in panels}
     wanted = {e for e in ids.values() if e} | panels
 
     # once: the days before the cost log from the recorder's hours; a pack's own panels picked as a solar panel are the overlap (Jan, 2026-12-06)
@@ -441,7 +442,7 @@ async def ws_get_history(hass, connection, msg):
         return
     # the day and hour statistics of the window, then one row per calendar day from them
     daily, hourly = await _history_stats(hass, ids, wanted)
-    connection.send_result(msg["id"], {"days": _history_days(daily, hourly, ids, panels, coord.battery.costlog.days, coord.battery.costlog.plans)})
+    connection.send_result(msg["id"], {"days": _history_days(daily, hourly, ids, panel_factors, coord.battery.costlog.days, coord.battery.costlog.plans)})
 
 
 async def _history_stats(hass, ids, wanted):
@@ -457,7 +458,7 @@ async def _history_stats(hass, ids, wanted):
     return daily, hourly
 
 
-def _history_days(daily, hourly, ids, panels, costs, plans):
+def _history_days(daily, hourly, ids, panel_factors, costs, plans):
     # per calendar day the solar, battery and grid energy, the autarky, the cost log's money, how well the forecast held and what the plan at midnight expected
     def day_of(row):
         return dt_util.as_local(stat_to_time(row.get("start"))).date()
@@ -472,10 +473,10 @@ def _history_days(daily, hourly, ids, panels, costs, plans):
         return {n: max(0.0, by_day[n] - by_day[d]) for d, n in zip(days, days[1:])}
 
     solar = {}
-    for entity in panels:  # power in W: the day mean over 24 h is the day total in kWh
+    for entity, factor in panel_factors.items():
         for row in daily.get(entity, []):
             if (value := row.get("mean")) is not None:
-                solar[day_of(row)] = solar.get(day_of(row), 0.0) + float(value) * 24 / 1000.0
+                solar[day_of(row)] = solar.get(day_of(row), 0.0) + float(value) * factor * 24 / 1000.0
     accu = gains(ids["discharge_power_aggr"], "sum")
     charge = gains(ids["charge_power_aggr"], "sum")
     net = gains(ids["grid_import_aggr"], "sum")
