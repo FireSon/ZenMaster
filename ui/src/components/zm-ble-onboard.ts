@@ -12,11 +12,15 @@ const STEPS: Record<string, string> = {
   connected: 'Verbonden; wifi en broker versturen…',
   switch: 'Het apparaat schakelt over naar wifi (max. {value} s)…',
   wait: 'Wachten tot het apparaat zich op de broker meldt (max. {value} s)…',
+  login: 'Inloggen op de broker testen…',
+  login_ok: 'De broker laat het apparaat toe.',
 };
 
 // the text of an error; a connection to Home Assistant that is lost holds it one level deeper
 const reason = (e: any): string => e?.message ?? e?.error?.message ?? String(e);
 const CONNECTION_LOST = 3;  // its code in home-assistant-js-websocket
+// why a pairing stopped, in the user's language when its code has a text; Home Assistant's own words start with the device's name
+const why = (e: any, broker: string): string => t(`ui.ble.err_${e?.code ?? e?.error?.code}`, reason(e), { name: reason(e).split(':')[0], broker });
 
 // BLE onboarding: provisions a Zendure (WiFi + MQTT broker) over Web Bluetooth or over Home Assistant's own Bluetooth, then registers it.
 // The broker is ZenMaster's own (or the configured one); the network name and password are typed here and not stored in HA.
@@ -112,6 +116,11 @@ export class ZmBleOnboard extends LitElement {
       await sleep(2000);
       await this._ble.write({ messageId: 101, method: 'deviceInfo', slaveSN: 'jump', timeZone: 'GMT+08:00' });
       await sleep(2000);
+      // a configured broker that does not let the device in stops the pairing here, before the device leaves where it is
+      if (paired) {
+        if (this._driver.mqtt_connection === 'external') this._say(t('ui.ble.step_login', STEPS.login));
+        if (((await api.command('zendure_login', { sn: this.sn, device_id: paired })) as any)?.tested) this._say(t('ui.ble.step_login_ok', STEPS.login_ok));
+      }
       await this._ble.write({ AM: 3, homeId: 64847, iotUrl, messageId: 1002, method: 'token', password: pwd, ssid, timeZone: 'GMT+08:00', token });
       await sleep(2000);
       // station switches it over; a device that is already gone from Bluetooth may be on its way to the network
@@ -130,7 +139,7 @@ export class ZmBleOnboard extends LitElement {
       this._say(t('ui.ble.step_done', 'Klaar: het apparaat is verbonden.'));
       this._done = true;
     } catch (e: any) {
-      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: reason(e) }));
+      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: why(e, this._iotUrl) }));
     } finally {
       this._ble.disconnect();
       this._busy = false;
@@ -165,7 +174,7 @@ export class ZmBleOnboard extends LitElement {
       this._say(t('ui.ble.step_done', 'Klaar: het apparaat is verbonden.'));
       this._done = true;
     } catch (e: any) {
-      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: reason(e) }));
+      this._say(t('ui.ble.log_error', 'Fout: {error}', { error: why(e, this._iotUrl) }));
     } finally {
       clearInterval(timer);
       this._seconds = null;
