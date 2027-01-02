@@ -443,9 +443,9 @@ class DistributionEntry(SolverEntry):
                 cap = {u: max(0.0, min(u.in_max, (1 - soc[u]) / u.gain / self.ac_in) if way < 0 else min(u.out_max - float(u.dc_out.dest.data[k]), soc[u] / u.gain)) for u in units}
                 traded = (self.grid_buy if way < 0 else self.grid_sell).dest.data[k] > EPS_KW
                 # trading with the grid gives every battery its own setpoint, the plan's; else those that distribute_power lets run at this demand
-                weight, least = {u: self._weight(u, way, soc[u]) for u in units}, {u: Distribution.floor(u.device, way < 0) / 1000 for u in units}
+                weight, rating = {u: self._weight(u, way, soc[u]) for u in units}, {u: abs(u.device.power_profile[way < 0].power) / 1000 for u in units}
                 order = sorted((u for u in units if cap[u] > EPS_KW), key=lambda u: self._price(u, way, self._percent(u, soc[u])) - (STAY_EUR if run.get(u) == way else 0.0))
-                run = dict.fromkeys([u for u in units if planned[way][u] > EPS_KW] if traded else Distribution.together(need, order, cap, weight, least), way)
+                run = dict.fromkeys([u for u in units if planned[way][u] > EPS_KW] if traded else Distribution.together(need, order, cap, weight, rating), way)
                 share = {u: min(planned[way][u], cap[u]) for u in run} if traded else {}
                 # over the running ones, and over all where those cannot carry it
                 for group in (run, units):

@@ -76,9 +76,11 @@ weight = rated power * SoC              when discharging
 
 So the emptiest pack takes the most when charging and the fullest when discharging, and the SoC values drift together. No battery gets more than its rating.
 
-**Start rule.** Each battery has a minimum power: 8 % of its rating for charging, 7.5 % for discharging, never under 50 W. When the demand is more than twice the running set's optimal power (a quarter of their combined rating), a standing battery starts at its minimum. Batteries start one by one until the excess is covered, in the plan's order with optimize on, otherwise the emptiest first when charging and the fullest first when discharging.
+**Start rule.** With optimize on, the first battery in the plan's order always starts, also when another one already runs. One more battery joins when two things hold: the running ones together are above 40 % of what they can deliver or take, and with the new one each battery still gets at least 15 % of its own maximum. If the next in the order does not fit, for example a large battery beside a small one, the one after it is tried. The load has to stay above 40 % for 20 seconds; the higher it is the shorter the wait, and when the running batteries cannot carry the demand the next one starts at once. Without optimize the emptiest goes first when charging and the fullest first when discharging. A battery starts at its minimum power: 8 % of its rating for charging, 7.5 % for discharging, never under 50 W. The first one starts from 80 W of demand when discharging, and from its minimum when charging.
 
-**Stop rule.** The first running battery (fullest when charging, emptiest when discharging) stops when its share stays under twice its minimum (once its minimum when it runs alone) for long enough: the shortfall is summed per reading until it passes 4 times its rated power when charging, 3 times when discharging. A started battery runs at least 150 seconds before this rule may stop it.
+**Stop rule.** The last running battery in that order stops when its share stays under 15 % of its maximum and the others can carry the demand. How long that may last depends on how far it is under: 60 seconds just under 15 %, going down to 40 seconds at 7.5 % and lower. Back at 15 % the time starts again. A battery that runs alone stops on the same times, but only under 80 W when discharging or under its minimum when charging.
+
+The bars in the panel use the same rule for who runs. They do not know what ran before: after a peak an extra battery can run on for as long as it gets 15 %, while the bars no longer show it.
 
 ```mermaid
 flowchart TD
