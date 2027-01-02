@@ -493,6 +493,21 @@ def test_without_grid_trade_the_matching_modes_stay() -> None:
     assert dist.solver_entry._plan_direction() is DistributionMode.OFF
 
 
+def test_stock_cheaper_than_buying_may_leave_while_the_plan_charges() -> None:
+    # the stock price plus the wear against the buy price of the quarter: below it charging on surplus becomes smart both ways, above it it stays charging
+    dist = make_distribution([FakeDevice("d1", 60.0)])
+    dist.solver_entry.basis, dist.solver_entry.buy = 0.20, 0.28
+    _plan(dist, 2.0, 0.0, 0.0, 0.0)
+    assert dist.solver_entry._plan_direction() is DistributionMode.SMART
+    _plan(dist, 0.0, 0.0, 0.0, 0.0, probe=0.04)
+    assert dist.solver_entry._plan_direction() is DistributionMode.SMART
+    dist.solver_entry.buy = 0.22
+    _plan(dist, 2.0, 0.0, 0.0, 0.0)
+    assert dist.solver_entry._plan_direction() is DistributionMode.SMART_CHARGING
+    _plan(dist, 2.0, 0.0, 1.0, 0.0)  # buying from the grid stays the plan's own setpoints
+    assert dist.solver_entry._plan_direction() is DistributionMode.INDIVIDUAL
+
+
 def test_a_stored_probe_lets_real_surplus_into_the_packs() -> None:
     # the plan keeps the probe in the packs: discharging becomes smart both ways, standing still becomes charging on surplus
     dist = make_distribution([FakeDevice("d1", 60.0)])

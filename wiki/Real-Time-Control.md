@@ -9,12 +9,14 @@ With the optimize switch on, every solve sets the fleet mode from the plan for t
 | Plan for this quarter | Solar probe | Mode |
 | --- | --- | --- |
 | batteries charge, grid buy planned | | Individual |
-| batteries charge, no grid buy | | Smart charging |
+| batteries charge, no grid buy | | Smart charging, or Smart when the stock is cheaper than buying |
 | batteries discharge, grid sell planned | | Individual |
 | batteries discharge, no grid sell | stored | Smart |
 | batteries discharge, no grid sell | sold | Smart discharging |
-| nothing | stored | Smart charging |
+| nothing | stored | Smart charging, or Smart when the stock is cheaper than buying |
 | nothing | sold | Off (every battery held at 0 W) |
+
+The stock is cheaper than buying when its price plus the wear of a discharge is below the buy price of the quarter. Then the batteries also cover the house when the sun stays away.
 
 With the switch `allow_export` off, a discharge with grid sell planned is Smart discharging too: the batteries follow the meter and never deliver to the grid.
 
