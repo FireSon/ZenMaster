@@ -367,6 +367,35 @@ def test_fleet_soc_is_a_percentage_of_the_usable_band() -> None:
     assert dist.entities["soc"].state == 50.0  # 4 kWh available of the 8 kWh band
 
 
+def test_fleet_soc_is_unknown_while_every_battery_is_offline() -> None:
+    d1 = FakeDevice("d1", 50.0, kwh=10.0)
+    dist = make_distribution([d1], DistributionMode.MANUAL)
+    d1.on_invalidate = dist.on_invalidate
+    dist.on_invalidate()
+    now = run(dist, 0, 1000.0, 1)
+    d1.set_state(DeviceState.OFFLINE)
+    now = run(dist, 0, now, 1)
+    assert dist.entities["soc"].state is None and dist.entities["available_kwh"].state is None
+    # back at its lower limit: empty, which is a known value
+    d1.soc = d1.soc_min
+    d1.set_state(DeviceState.ACTIVE)
+    run(dist, 0, now, 1)
+    assert dist.entities["soc"].state == 0 and dist.entities["available_kwh"].state == 0
+
+
+def test_fleet_soc_counts_a_battery_outside_our_control() -> None:
+    d1, d2 = FakeDevice("d1", 50.0, kwh=10.0), FakeDevice("d2", 50.0, kwh=10.0)
+    dist = make_distribution([d1, d2], DistributionMode.OFF)
+    d2.state = DeviceState.EXTERNAL
+    dist.on_invalidate()
+    now = run(dist, 0, 1000.0, 1)
+    assert dist.entities["soc"].state == 50.0 and dist.entities["available_kwh"].state == 8.0
+    # the fleet off: every battery is on its own, what is in them stays
+    dist.power_off()
+    run(dist, 0, now, 1)
+    assert dist.entities["soc"].state == 50.0 and dist.entities["available_kwh"].state == 8.0
+
+
 def test_state_change_invalidates_the_order_on_both_sides() -> None:
     d1 = FakeDevice("d1", 60.0)
     d1.state = DeviceState.EXTERNAL  # outside our control, so the step below is a real crossing
@@ -1187,6 +1216,11 @@ async def test_a_kassa_that_holds_more_than_the_fleet_can_starts_again() -> None
     dist.entities["available_kwh"]._attr_native_value = 32.9
     await entry.entry_prerun(lp, now)
     assert (entry.stock, entry.basis) == pytest.approx((32.9, (32.0 * 0.134 + 0.30) / 32.9))
+    # every battery offline: the content is unknown, the kassa and the cost log keep what they hold
+    held, pools = (entry.stock, entry.basis), list(entry.costlog.pools)
+    dist.entities["available_kwh"].update_value(None)
+    await entry.entry_prerun(lp, now)
+    assert (entry.stock, entry.basis) == pytest.approx(held) and entry.costlog.pools == pytest.approx(pools) and sum(pools[:2]) > 0
 
 
 async def test_a_packs_own_panels_enter_the_kassa_at_the_sell_price() -> None:
