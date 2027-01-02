@@ -134,6 +134,7 @@ class DistributionEntry(SolverEntry):
         self._units: list[BatteryUnit] = []  # one per battery, built in entry_config
         self.stock = 0.0  # kWh in the fleet whose cost basis we know
         self.basis = 0.0  # weighted average price paid for that stock
+        self.buy = 0.0  # buy price of the running quarter
         self.savings = 0.0  # realised saving, cumulative, never reset
         self._counters: dict[str, float] = {}  # last read of the kWh aggregators, for the per-quarter delta
         self.savings_midnight = 0.0  # savings level at the last midnight, splits today off the total
@@ -230,7 +231,7 @@ class DistributionEntry(SolverEntry):
         # Prices are flat within a quarter, so the money is exact; only the grid/solar split of the
         # charge is taken at quarter level instead of per tick.
         d = self.distribution
-        buy = float(lp.price_buy.data[12]) if lp.price_buy is not None else 0.0
+        buy = self.buy = float(lp.price_buy.data[12]) if lp.price_buy is not None else 0.0
         sell = float(lp.price_sell.data[12]) if lp.price_sell is not None else 0.0
         if lp.globals.get("price_valid"):
             d.entity_update("price_buy", buy)
@@ -325,14 +326,16 @@ class DistributionEntry(SolverEntry):
         net = sum(u.charge.dest.data[12] - u.discharge.dest.data[12] for u in self._units)  # >0 charge, <0 discharge
         # the plan stores the probe: real surplus now belongs in the packs as well
         stores = self._probe_store.dest.data[12] > PROBE_KW / 2
+        # stock that costs less than buying this quarter, its wear included, may leave: when the sun stays away the house is fed from the packs (Jan, 2027-01-02)
+        charging = DistributionMode.SMART if self.basis + WEAR_EUR < self.buy else DistributionMode.SMART_CHARGING
         if net > EPS_KW:
-            return DistributionMode.INDIVIDUAL if self.grid_buy.dest.data[12] > EPS_KW else DistributionMode.SMART_CHARGING
+            return DistributionMode.INDIVIDUAL if self.grid_buy.dest.data[12] > EPS_KW else charging
         if net < -EPS_KW:
             # export off: the batteries follow the meter, so a lower house load than planned never goes to the grid
             if self.grid_sell.dest.data[12] > EPS_KW and self.distribution.allow_export:
                 return DistributionMode.INDIVIDUAL
             return DistributionMode.SMART if stores else DistributionMode.SMART_DISCHARGING
-        return DistributionMode.SMART_CHARGING if stores else DistributionMode.OFF
+        return charging if stores else DistributionMode.OFF
 
     def _apply_plan_mode(self) -> None:
         # plan OFF only sets the mode: the P1 tick holds every battery at 0 W while optimize is on
