@@ -30,9 +30,10 @@ All in `custom_components/zenmaster/`.
 | setting | where | value | meaning |
 |---|---|---|---|
 | `MIN_DISCHARGE` | `distribution.py` | 7.5 % | the least a battery runs at while discharging, as a percentage of its rated discharge power, never under `RANGE_MIN` (50 W) |
+| `LAST_DISCHARGE` | `distribution.py` | 80 W | the least the only discharging battery runs at, whatever its rating: it starts from this demand and stops under it |
 | `MIN_CHARGE` | `distribution.py` | 8 % | the same while charging |
 | start rule | `distribution.py`, `distribute_power` | | a standing battery starts at its own minimum, and only when the excess the running set cannot carry is at least that minimum |
-| `STOP_MULTI` | `distribution.py` | 2 | stop threshold with several batteries running, in times a battery's own minimum; a battery running alone stops at 1x |
+| `STOP_MULTI` | `distribution.py` | 2 | stop threshold with several batteries running, in times a battery's own minimum; a battery running alone stops at 1x when charging, at `LAST_DISCHARGE` when discharging |
 | `RUN_MIN_S` | `distribution.py` | 150 s | a started battery runs at least this long before the stop rule may stop it |
 | `STOP_CHARGE` | `distribution.py` | 4 | the stop rule's count limit while charging, in times the rated power (watt-ticks) |
 | `STOP_DISCHARGE` | `distribution.py` | 3 | the same while discharging |
